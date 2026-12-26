@@ -1,0 +1,925 @@
+import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  ArrowUpRight,
+  Cpu,
+  ExternalLink,
+  FileText,
+  Film,
+  Layers,
+  Moon,
+  Play,
+  Search,
+  Sparkles,
+  Sun,
+  Users,
+  X,
+  Zap,
+  CheckCircle2,
+} from 'lucide-react';
+import api from '../services/api';
+import { PartnerLockup } from '../components/BrandLogos';
+import { MediaItem, MediaRenderer, resolveMediaUrl } from '../components/MediaPlayer';
+import {
+  COMPLETED_WORKSHOPS,
+  DEPARTMENT_COHORTS,
+  DGX_B200_SPECS,
+  GPU_ALLOCATION,
+  HERO_METRICS,
+  MARQUEE_ITEMS,
+  REFERENCE_DOCS,
+  RESEARCH_DOMAINS,
+  ROADMAP_2027,
+  SAMPLE_PROJECTS,
+} from '../data/showcaseDefaults';
+import { AuthUser } from './AuthPages';
+
+type ShowcasePayload = {
+  stats: {
+    total_users: number;
+    total_projects: number;
+    total_activities: number;
+    total_videos: number;
+    total_media: number;
+  };
+  departments: { name: string; count: number }[];
+  activities: any[];
+  announcements: any[];
+  projects: any[];
+  media: MediaItem[];
+};
+
+const FALLBACK_GALLERY: MediaItem[] = [
+  { id: 101, title: 'NVIDIA DGX B200 — Exploded 8x Blackwell Architecture', category: 'DGX B200 Hardware', url: '/media/dgx-exploded.jpg', media_type: 'image', source_kind: 'external', description: 'Eight NVIDIA Blackwell B200 GPUs engineered for campus AI training and inference.', is_published: true },
+  { id: 102, title: 'NVIDIA DGX B200 — System Chassis', category: 'DGX B200 Hardware', url: '/media/dgx-angled.jpg', media_type: 'image', source_kind: 'external', description: '10U rack-mount Blackwell supercomputer delivering 1,440 GB HBM3e memory.', is_published: true },
+  { id: 103, title: 'DGX B200 Front View — Fan & NVMe Bays', category: 'DGX B200 Hardware', url: '/media/dgx-bays.jpg', media_type: 'image', source_kind: 'external', description: 'Front view with bezel removed showing thermal fan modules and 8x 3.84 TB NVMe bays.', is_published: true },
+  { id: 104, title: 'DGX B200 Rear I/O — ConnectX-7 & PSUs', category: 'DGX B200 Hardware', url: '/media/dgx-rear.jpg', media_type: 'image', source_kind: 'external', description: 'Six 3.3 kW redundant PSUs, 8x ConnectX-7 OSFP ports, and BMC management.', is_published: true },
+  { id: 105, title: 'NVIDIA DGX Chassis — Gold Bezel View', category: 'DGX B200 Hardware', url: '/media/dgx-gold.jpg', media_type: 'image', source_kind: 'external', description: 'Signature NVIDIA DGX chassis at Aditya University.', is_published: true },
+  { id: 106, title: 'AI & Deep Learning Lab Session — Aditya University', category: 'Campus Lab', url: '/media/lab-lecture.png', media_type: 'image', source_kind: 'external', description: 'Hands-on NVIDIA Deep Learning & GPU computing workshop.', is_published: true },
+  { id: 107, title: 'Faculty & Research Team Collaboration', category: 'Campus Lab', url: '/media/lab-team.png', media_type: 'image', source_kind: 'external', description: 'Faculty mentors collaborating on accelerated AI projects.', is_published: true },
+];
+
+export default function LandingPage({
+  user,
+  dark,
+  setDark,
+  onLogout,
+}: {
+  user: AuthUser | null;
+  dark: boolean;
+  setDark: (v: boolean) => void;
+  onLogout: () => void;
+}) {
+  const [showcase, setShowcase] = useState<ShowcasePayload | null>(null);
+  const [selectedDomain, setSelectedDomain] = useState<string>('All');
+  const [projectSearch, setProjectSearch] = useState('');
+  const [mediaFilter, setMediaFilter] = useState<'all' | 'video' | 'image'>('all');
+  const [activeMedia, setActiveMedia] = useState<MediaItem | null>(null);
+  const [activeView, setActiveView] = useState<'exploded' | 'rear' | 'bays' | 'gold'>('exploded');
+  const [refInput, setRefInput] = useState('');
+  const [refResult, setRefResult] = useState<any>(null);
+  const [refError, setRefError] = useState('');
+  const [accessTab, setAccessTab] = useState<'student' | 'faculty'>('student');
+  const nav = useNavigate();
+
+  useEffect(() => {
+    api
+      .get('/public/showcase')
+      .then((res) => setShowcase(res.data))
+      .catch(() => {});
+  }, []);
+
+  const videos = useMemo(
+    () => (showcase?.media || []).filter((m) => m.media_type === 'video'),
+    [showcase]
+  );
+
+  const photos = useMemo(() => {
+    const live = (showcase?.media || []).filter((m) => m.media_type === 'image');
+    return live.length > 0 ? live : FALLBACK_GALLERY;
+  }, [showcase]);
+
+  const combinedProjects = useMemo(() => {
+    const live = (showcase?.projects || []).map((p) => ({ ...p, live: true }));
+    return [...live, ...SAMPLE_PROJECTS];
+  }, [showcase]);
+
+  const filteredProjects = useMemo(() => {
+    return combinedProjects.filter((p) => {
+      const matchDomain =
+        selectedDomain === 'All' ||
+        (p.domain || '').toLowerCase().includes(selectedDomain.toLowerCase());
+      const q = projectSearch.trim().toLowerCase();
+      const matchSearch =
+        !q ||
+        `${p.title} ${p.domain} ${p.technologies || ''} ${p.owner_name || ''}`
+          .toLowerCase()
+          .includes(q);
+      return matchDomain && matchSearch;
+    });
+  }, [combinedProjects, selectedDomain, projectSearch]);
+
+  const hardwareViews = {
+    exploded: { src: '/media/dgx-exploded.jpg', label: '8x NVIDIA Blackwell B200 Exploded Architecture' },
+    rear: { src: '/media/dgx-rear.jpg', label: 'Rear I/O · 6x 3.3 kW PSUs & 8x ConnectX-7 Ports' },
+    bays: { src: '/media/dgx-bays.jpg', label: 'Front Service View · Fan Modules & 8x NVMe Bays' },
+    gold: { src: '/media/dgx-gold.jpg', label: 'Front Bezel · 10U Rack-Mount AI Supercomputer' },
+  };
+
+  async function checkStatus(e: FormEvent) {
+    e.preventDefault();
+    setRefError('');
+    setRefResult(null);
+    if (!refInput.trim()) return;
+    try {
+      const res = await api.get('/public/application-status', {
+        params: { ref: refInput.trim() },
+      });
+      setRefResult(res.data);
+    } catch (err: any) {
+      setRefError(err.response?.data?.detail || 'Application reference not found');
+    }
+  }
+
+  return (
+    <div className="landing-root">
+      {/* Top Marquee Strip */}
+      <div className="marquee-strip" aria-label="NVIDIA CoE Highlights">
+        <div className="marquee-track">
+          {[...MARQUEE_ITEMS, ...MARQUEE_ITEMS].map((item, idx) => (
+            <span key={idx} className="marquee-item">
+              <span className="marquee-dot" />
+              {item}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      {/* Sticky Glass Header */}
+      <header className="pub-nav">
+        <a href="#top" className="pub-brand" aria-label="NVIDIA x Aditya University Home">
+          <PartnerLockup />
+        </a>
+
+        <nav className="pub-links" aria-label="Sections">
+          <a href="#centre">CENTRE</a>
+          <a href="#infrastructure">DGX B200</a>
+          <a href="#research">RESEARCH</a>
+          <a href="#workshops">WORKSHOPS</a>
+          <a href="#gallery">VIDEOS & GALLERY</a>
+          <a href="#access">ACCESS</a>
+        </nav>
+
+        <div className="pub-actions">
+          <button
+            className="icon-btn"
+            title={dark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            onClick={() => setDark(!dark)}
+          >
+            {dark ? <Sun size={17} /> : <Moon size={17} />}
+          </button>
+
+          {user ? (
+            <>
+              <Link to="/portal" className="pill-btn light">
+                {user.role === 'Admin' ? 'Admin Console' : 'Student Portal'} <ArrowUpRight size={14} />
+              </Link>
+              <button className="pill-btn ghost" onClick={onLogout}>
+                Sign out
+              </button>
+            </>
+          ) : (
+            <>
+              <Link to="/login?mode=admin" className="pill-btn ghost hide-sm">
+                Admin
+              </Link>
+              <Link to="/login" className="pill-btn ghost">
+                Sign in
+              </Link>
+              <Link to="/register" className="pill-btn light">
+                Student Sign up <ArrowUpRight size={14} />
+              </Link>
+            </>
+          )}
+        </div>
+      </header>
+
+      {/* Hero Section */}
+      <section id="top" className="hero-stage">
+        <div className="hero-glow" aria-hidden="true" />
+        <div className="hero-grid-lines" aria-hidden="true" />
+
+        <div className="hero-inner">
+          <div className="hero-co-badge">
+            <PartnerLockup compact />
+            <span className="co-divider" />
+            <span className="mono-chip">SURAMPALEM CAMPUS</span>
+          </div>
+
+          <div className="mono-eyebrow">
+            CENTRE FOR AI &amp; HIGH-PERFORMANCE COMPUTING
+          </div>
+
+          <h1 className="hero-monumental" aria-label="NVIDIA x ADITYA COE">
+            NVIDIA<span className="hero-underscore">_</span>COE
+          </h1>
+
+          <div className="hero-lime-rule" aria-hidden="true" />
+
+          <h2 className="hero-tagline">
+            Building what&apos;s next. <span className="lime-text">Compute everywhere.</span>
+          </h2>
+
+          <p className="hero-subtitle">
+            Advancing AI research, deep learning, and accelerated computing across Aditya University,
+            ACET, AEC, and Aditya College of Pharmacy — powered by 8x NVIDIA DGX B200 GPUs and
+            NVIDIA AI Enterprise.
+          </p>
+
+          <div className="hero-cta-row">
+            {user ? (
+              <Link to="/portal" className="pill-btn light lg">
+                Open {user.role === 'Admin' ? 'Admin Console' : 'My Workspace'} <ArrowUpRight size={16} />
+              </Link>
+            ) : (
+              <>
+                <Link to="/register" className="pill-btn light lg">
+                  Student Sign up <ArrowUpRight size={16} />
+                </Link>
+                <Link to="/login" className="pill-btn ghost lg">
+                  Student / Admin Sign in
+                </Link>
+              </>
+            )}
+            <a href="#gallery" className="pill-btn outline-lime lg">
+              <Play size={15} /> Watch Centre Videos ({videos.length})
+            </a>
+          </div>
+
+          {/* Exploded DGX B200 Spotlight Card */}
+          <div className="hero-preview-card">
+            <div className="hero-preview-copy">
+              <span className="mono-tag">● NVIDIA DGX B200 · 8X BLACKWELL GPUS</span>
+              <h3>The Foundation for Aditya University&apos;s AI Factory</h3>
+              <p>
+                Running Aura (Nemotron Ultra at <code>aura.adityauniversity.in</code>), student
+                JupyterHub workspaces, and faculty research groups in isolated GPU containers.
+              </p>
+            </div>
+            <div className="hero-preview-thumb" onClick={() => setActiveMedia(photos[0] || null)}>
+              <img src="/media/dgx-exploded.jpg" alt="NVIDIA DGX B200 Exploded 8x Blackwell GPUs" />
+              <span className="thumb-caption">DGX B200 · 1.44 TB HBM3e</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="hero-footer-bar">
+          <span className="status-pill">
+            <span className="pulse-dot" />
+            ADITYA UNIVERSITY · NVIDIA DGX B200 · INSTITUTIONAL PORTAL
+          </span>
+          <a href="#metrics" className="scroll-cue">
+            <span>SCROLL</span>
+            <span className="scroll-line" />
+          </a>
+        </div>
+      </section>
+
+      {/* Key Metrics Strip */}
+      <section id="metrics" className="section-wrap tight">
+        <div className="metrics-strip">
+          {HERO_METRICS.map((m) => (
+            <div key={m.label} className="metric-card">
+              <strong>{m.value}</strong>
+              <span>{m.label}</span>
+              <small>{m.note}</small>
+            </div>
+          ))}
+        </div>
+        {showcase && (
+          <div className="live-telemetry-bar">
+            <span>LIVE PORTAL TELEMETRY</span>
+            <span>·</span>
+            <b>{494 + Math.max(0, showcase.stats.total_users - 1)}</b> Total Institutional + Portal Users
+            <span>·</span>
+            <b>{showcase.stats.total_projects}</b> Live Portal Submissions
+            <span>·</span>
+            <b>{showcase.stats.total_videos}</b> Published Centre Videos
+          </div>
+        )}
+      </section>
+
+      {/* 01 / THE CENTRE */}
+      <section id="centre" className="section-wrap">
+        <div className="section-split">
+          <div>
+            <div className="mono-index">01 / THE CENTRE</div>
+            <div className="mono-eyebrow">RESEARCH. COMPUTE. CREATE.</div>
+            <h2 className="section-title">
+              Where ambitious ideas meet <span className="lime-text">compute.</span>
+            </h2>
+          </div>
+          <div className="section-lead">
+            <p>
+              Installed in the Aditya University datacentre and coordinated by Dr. T. Chandrasekhar
+              alongside the IT Infrastructure team, the Centre enables private, on-campus AI
+              development, JupyterHub labs, and GPU-accelerated research across every campus discipline.
+            </p>
+            <div className="inline-links">
+              <a
+                href="https://www.adityauniversity.in/"
+                target="_blank"
+                rel="noreferrer"
+                className="text-link"
+              >
+                Explore Aditya University <ExternalLink size={14} />
+              </a>
+              <a
+                href="https://www.nvidia.com/en-in/"
+                target="_blank"
+                rel="noreferrer"
+                className="text-link"
+              >
+                Explore NVIDIA India <ExternalLink size={14} />
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <div className="centre-banner">
+          <img src="/media/lab-lecture.png" alt="Aditya University AI and HPC Lab Session" />
+          <div className="centre-banner-overlay">
+            <span className="mono-tag">01 — AI &amp; HPC ECOSYSTEM · HANDS-ON INSTRUCTION</span>
+            <span>ADITYA UNIVERSITY · SURAMPALEM</span>
+          </div>
+        </div>
+
+        <div className="three-col">
+          <div className="glass-card">
+            <div className="card-icon"><Sparkles size={20} /></div>
+            <h3>Aura On-Campus AI</h3>
+            <p>
+              Powers <code>aura.adityauniversity.in</code> using NVIDIA Nemotron Ultra on 4 dedicated
+              B200 GPUs — keeping university prompts and research data strictly on campus.
+            </p>
+          </div>
+          <div className="glass-card">
+            <div className="card-icon"><Cpu size={20} /></div>
+            <h3>Containerized GPU Workspaces</h3>
+            <p>
+              Isolated Docker containers with fixed GPUs, /raid storage, JupyterLab, and live Grafana,
+              DCGM &amp; Splunk observability.
+            </p>
+          </div>
+          <div className="glass-card">
+            <div className="card-icon"><Users size={20} /></div>
+            <h3>Multi-Campus Community</h3>
+            <p>
+              Supporting students, PhD scholars, and faculty across Aditya University, ACET, AEC, and
+              Aditya College of Pharmacy.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* 02 / COMPUTE INFRASTRUCTURE */}
+      <section id="infrastructure" className="section-wrap">
+        <div className="section-split">
+          <div>
+            <div className="mono-index">02 / COMPUTE INFRASTRUCTURE</div>
+            <div className="mono-eyebrow">POWERING THE POSSIBLE</div>
+            <h2 className="section-title">
+              Meet the <span className="lime-text">DGX B200.</span>
+            </h2>
+          </div>
+          <p className="section-lead">
+            An eight-GPU NVIDIA Blackwell system (10U rack-mount, ~30 TB RAID-0 NVMe `/raid` pool,
+            14.3 kW redundant power) engineered for LLM training, multimodal research, and inference.
+          </p>
+        </div>
+
+        <div className="dgx-grid">
+          <div className="dgx-visual-card">
+            <div className="view-switch-row">
+              {([
+                ['exploded', 'Exploded 8x GPUs'],
+                ['rear', 'Rear I/O & PSUs'],
+                ['bays', 'Fan & NVMe Bays'],
+                ['gold', 'Gold Bezel'],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`pill-btn small-pill ${activeView === key ? 'light' : 'ghost'}`}
+                  onClick={() => setActiveView(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className={`dgx-stage-img ${activeView === 'exploded' ? 'dark-bg' : 'light-bg'}`}>
+              <img src={hardwareViews[activeView].src} alt={hardwareViews[activeView].label} />
+            </div>
+            <div className="dgx-badge-foot">
+              <span className="mono-tag">{hardwareViews[activeView].label}</span>
+              <small>Includes NVIDIA AI Enterprise &amp; Mission Control</small>
+            </div>
+          </div>
+
+          <div className="dgx-specs-grid">
+            {DGX_B200_SPECS.map((s) => (
+              <div key={s.label} className="spec-tile">
+                <div className="spec-val">
+                  {s.value} <span className="lime-text">{s.unit}</span>
+                </div>
+                <div className="spec-lbl">{s.label}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* GPU Allocation & Technical Docs */}
+        <div className="infra-subgrid">
+          <div className="glass-card">
+            <span className="mono-tag">INSTITUTIONAL GPU ALLOCATION (8 GPUS)</span>
+            <h3>Balanced Compute Distribution</h3>
+            <div className="alloc-list">
+              {GPU_ALLOCATION.map((item) => (
+                <div key={item.group} className="alloc-row">
+                  <div className="alloc-head">
+                    <span>{item.group}</span>
+                    <b>{item.gpus} ({item.pct}%)</b>
+                  </div>
+                  <div className="dept-bar">
+                    <div className="dept-bar-fill" style={{ width: `${item.pct}%` }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="glass-card">
+            <span className="mono-tag">OFFICIAL DOCUMENTATION &amp; DATASHEETS</span>
+            <h3>System Reference Library</h3>
+            <div className="docs-list">
+              {REFERENCE_DOCS.map((doc) => (
+                <a
+                  key={doc.href}
+                  href={doc.href}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="doc-link-row"
+                >
+                  <FileText size={17} className="lime-text shrink-0" />
+                  <div>
+                    <strong>{doc.title}</strong>
+                    <small>{doc.meta}</small>
+                  </div>
+                  <ExternalLink size={14} className="shrink-0" />
+                </a>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 03 / RESEARCH & INNOVATION */}
+      <section id="research" className="section-wrap">
+        <div className="section-split">
+          <div>
+            <div className="mono-index">03 / RESEARCH &amp; INNOVATION</div>
+            <div className="mono-eyebrow">IDEAS INTO IMPACT</div>
+            <h2 className="section-title">
+              Research without <span className="lime-text">boundaries.</span>
+            </h2>
+          </div>
+          <p className="section-lead">
+            A multidisciplinary research environment spanning nine AI domains. Select any track to
+            explore sample institutional projects and live portal submissions.
+          </p>
+        </div>
+
+        <div className="domains-grid">
+          {RESEARCH_DOMAINS.map((d) => {
+            const active = selectedDomain === d.name;
+            return (
+              <button
+                key={d.id}
+                type="button"
+                className={`domain-card ${active ? 'active' : ''}`}
+                onClick={() => setSelectedDomain(active ? 'All' : d.name)}
+              >
+                <div className="domain-top">
+                  <span className="mono-index">{d.id}</span>
+                  <ArrowUpRight size={15} />
+                </div>
+                <h3>{d.name}</h3>
+                <p>{d.desc}</p>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="directory-banner">
+          <div>
+            <span className="mono-tag">PROJECT DIRECTORY</span>
+            <h3>Student &amp; faculty research</h3>
+            <p>
+              25 selected student projects, 25 selected faculty projects, and 8 full-time research
+              scholars actively building on the NVIDIA DGX B200.
+            </p>
+          </div>
+          <div className="dir-count">
+            <strong>{50 + (showcase?.stats.total_projects || 0)}</strong>
+            <span>SELECTED &amp; PORTAL PROJECTS</span>
+          </div>
+        </div>
+
+        <div className="directory-controls">
+          <div className="search-box">
+            <Search size={16} />
+            <input
+              placeholder="Search projects by title, researcher, domain, or stack..."
+              value={projectSearch}
+              onChange={(e) => setProjectSearch(e.target.value)}
+            />
+          </div>
+          {selectedDomain !== 'All' && (
+            <button className="pill-btn ghost" onClick={() => setSelectedDomain('All')}>
+              Filter: {selectedDomain} <X size={14} />
+            </button>
+          )}
+          <Link to={user ? '/portal' : '/register'} className="pill-btn outline-lime">
+            Submit Your Project <ArrowUpRight size={14} />
+          </Link>
+        </div>
+
+        <div className="projects-mini-grid">
+          {filteredProjects.map((p) => (
+            <div key={`${p.live ? 'live-' : ''}${p.id}`} className="glass-card">
+              <div className="card-row">
+                <span className="badge-lime">{p.domain || 'AI Research'}</span>
+                <span className="status-chip">{p.status}</span>
+              </div>
+              <h3>{p.title}</h3>
+              <p className="muted">
+                {p.owner_name} {p.technologies ? `· ${p.technologies}` : ''}
+              </p>
+            </div>
+          ))}
+        </div>
+        {!filteredProjects.length && (
+          <div className="empty-glass">No matching projects found for this filter.</div>
+        )}
+      </section>
+
+      {/* 04 / WORKSHOPS & ACTIVITIES + 2027 ROADMAP */}
+      <section id="workshops" className="section-wrap">
+        <div className="section-split">
+          <div>
+            <div className="mono-index">04 / WORKSHOPS &amp; ACTIVITIES</div>
+            <div className="mono-eyebrow">LEARN · BUILD · SHARE · 424+ RECORDED PARTICIPATIONS</div>
+            <h2 className="section-title">
+              Learning in <span className="lime-text">action.</span>
+            </h2>
+          </div>
+          <p className="section-lead">
+            Completed NVIDIA Deep Learning Institute &amp; GPU computing programmes alongside live
+            upcoming campus workshops and the 2027 academic roadmap.
+          </p>
+        </div>
+
+        {showcase && showcase.activities.length > 0 && (
+          <div className="upcoming-block">
+            <div className="mono-eyebrow">UPCOMING · OPEN FOR REGISTRATION</div>
+            <div className="three-col">
+              {showcase.activities.map((a) => (
+                <div key={a.id} className="glass-card activity-live-card">
+                  <div className="card-row">
+                    <span className="badge-lime">{a.category || 'Workshop'}</span>
+                    <span className="mono-small">{a.registrations} registered</span>
+                  </div>
+                  <h3>{a.title}</h3>
+                  <p>{a.description}</p>
+                  <div className="card-meta">
+                    <span>{a.activity_date || 'Date TBA'}</span>
+                    <span>·</span>
+                    <span>{a.venue || 'Aditya University CoE'}</span>
+                  </div>
+                  <button
+                    className="primary small"
+                    onClick={() => nav(user ? '/portal' : '/login')}
+                  >
+                    {user ? 'Manage in Portal' : 'Sign in to Register'} <ArrowUpRight size={13} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="timeline-list">
+          {COMPLETED_WORKSHOPS.map((w) => (
+            <div key={w.num} className="timeline-row">
+              <div className="timeline-num">{w.num}</div>
+              <div className="timeline-main">
+                <span className="mono-tag">{w.badge}</span>
+                <h3>{w.title}</h3>
+                <p>{w.summary}</p>
+              </div>
+              <div className="timeline-meta">
+                <strong>{w.date}</strong>
+                <span>{w.participants}</span>
+              </div>
+              <CheckCircle2 size={18} className="lime-text shrink-0" />
+            </div>
+          ))}
+        </div>
+
+        <div className="roadmap-block">
+          <div className="mono-eyebrow">PROPOSED ACTIVITIES · 2027 ROADMAP</div>
+          <div className="four-col">
+            {ROADMAP_2027.map((r) => (
+              <div key={r.title} className="glass-card roadmap-card">
+                <span className="mono-tag">{r.tag}</span>
+                <h3>{r.title}</h3>
+                <p>{r.desc}</p>
+                <small className="mono-small">{r.note}</small>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 05 / HACKATHONS & CHALLENGES */}
+      <section id="hackathons" className="section-wrap">
+        <div className="mono-index">05 / HACKATHONS &amp; CHALLENGES</div>
+        <div className="hackathon-banner">
+          <div className="hack-copy">
+            <div className="mono-eyebrow">BUILD · EXPERIMENT · COMPETE</div>
+            <h2>
+              Ideas deserve a <span className="lime-text">proving ground.</span>
+            </h2>
+            <p>
+              Explore Centre-led hackathons, GPU innovation challenges, and campus AI sprints.
+              Coordinators publish announcements and problem statements directly inside the portal.
+            </p>
+            <div className="hack-actions">
+              <Link to={user ? '/portal' : '/register'} className="pill-btn light">
+                Join Next Challenge <ArrowUpRight size={14} />
+              </Link>
+            </div>
+          </div>
+          <div className="hack-emblem">
+            <Zap size={44} />
+            <strong>INNOVATION STARTS HERE</strong>
+            <span>NVIDIA × ADITYA UNIVERSITY</span>
+          </div>
+        </div>
+
+        {showcase && showcase.announcements.length > 0 && (
+          <div className="ann-strip">
+            {showcase.announcements.slice(0, 3).map((a) => (
+              <div key={a.id} className="glass-card">
+                <span className="mono-tag">ANNOUNCEMENT · {a.target_role.toUpperCase()}</span>
+                <h3>{a.title}</h3>
+                <p>{a.body}</p>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* 06 / COMMUNITY & PARTICIPATION */}
+      <section id="departments" className="section-wrap">
+        <div className="section-split">
+          <div>
+            <div className="mono-index">06 / COMMUNITY &amp; PARTICIPATION</div>
+            <div className="mono-eyebrow">494 REGISTERED USERS · +20.8% COHORT GROWTH</div>
+            <h2 className="section-title">
+              Research is a <span className="lime-text">team effort.</span>
+            </h2>
+          </div>
+          <p className="section-lead">
+            Active cohort breakdown across Aditya University campuses (290 students, 204 faculty, and
+            research scholars across AI &amp; ML, CSE, ECE, IT, Data Science, and Pharmacy).
+          </p>
+        </div>
+
+        <div className="four-col">
+          {DEPARTMENT_COHORTS.map((c) => {
+            const pct = Math.max(8, Math.round((c.count / 187) * 100));
+            return (
+              <div key={c.name} className="glass-card dept-card">
+                <span className="dept-name">{c.name}</span>
+                <strong className="dept-count">{c.count}</strong>
+                <small>{c.detail}</small>
+                <div className="dept-bar">
+                  <div className="dept-bar-fill" style={{ width: `${pct}%` }} />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 07 / LIFE AT THE CENTRE — VIDEOS & IMAGES GALLERY */}
+      <section id="gallery" className="section-wrap">
+        <div className="section-split">
+          <div>
+            <div className="mono-index">07 / LIFE AT THE CENTRE</div>
+            <div className="mono-eyebrow">HARDWARE, LABS &amp; CENTRE VIDEOS</div>
+            <h2 className="section-title">
+              Ideas grow <span className="lime-text">together.</span>
+            </h2>
+          </div>
+          <div className="gallery-filters">
+            <button
+              className={`pill-btn ${mediaFilter === 'all' ? 'light' : 'ghost'}`}
+              onClick={() => setMediaFilter('all')}
+            >
+              All ({videos.length + photos.length})
+            </button>
+            <button
+              className={`pill-btn ${mediaFilter === 'video' ? 'light' : 'ghost'}`}
+              onClick={() => setMediaFilter('video')}
+            >
+              <Film size={14} /> Videos ({videos.length})
+            </button>
+            <button
+              className={`pill-btn ${mediaFilter === 'image' ? 'light' : 'ghost'}`}
+              onClick={() => setMediaFilter('image')}
+            >
+              <Layers size={14} /> Photos ({photos.length})
+            </button>
+          </div>
+        </div>
+
+        {mediaFilter !== 'image' && videos.length > 0 && (
+          <div className="video-showcase-grid">
+            {videos.map((v) => (
+              <div key={v.id} className="video-card">
+                <div className="video-frame">
+                  <MediaRenderer item={v} />
+                </div>
+                <div className="video-card-body">
+                  <div className="card-row">
+                    <span className="mono-tag">{v.category}</span>
+                    <button className="text-link" onClick={() => setActiveMedia(v)}>
+                      Expand <ArrowUpRight size={13} />
+                    </button>
+                  </div>
+                  <h3>{v.title}</h3>
+                  {v.description && <p className="muted">{v.description}</p>}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {mediaFilter !== 'video' && (
+          <div className="photo-bento">
+            {photos.map((img, i) => (
+              <button
+                key={img.id}
+                type="button"
+                className={`photo-tile ${i === 0 ? 'tall' : ''}`}
+                onClick={() => setActiveMedia(img)}
+              >
+                <img src={resolveMediaUrl(img.url)} alt={img.title} loading="lazy" />
+                <div className="photo-overlay">
+                  <span>{img.category}</span>
+                  <strong>{img.title}</strong>
+                  <small>VIEW IMAGE ↗</small>
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* 08 / ACCESS & OPPORTUNITIES */}
+      <section id="access" className="section-wrap">
+        <div className="access-shell">
+          <div className="access-left">
+            <div className="mono-index">08 / ACCESS &amp; OPPORTUNITIES</div>
+            <div className="mono-eyebrow">TAKE THE NEXT STEP</div>
+            <h2 className="section-title">
+              Make room for your <span className="lime-text">next idea.</span>
+            </h2>
+            <p className="muted">
+              Students and faculty can sign up, submit GPU resource requests, register for NVIDIA DLI
+              workshops, and track application status in real time.
+            </p>
+
+            <ul className="access-checklist">
+              <li><CheckCircle2 size={16} /> Institutional email &amp; roll number onboarding</li>
+              <li><CheckCircle2 size={16} /> Coordinator-reviewed DGX B200 container allocation</li>
+              <li><CheckCircle2 size={16} /> Live application status &amp; review history tracking</li>
+            </ul>
+
+            <form className="track-box" onSubmit={checkStatus}>
+              <div className="mono-tag">TRACK AN APPLICATION</div>
+              <div className="track-row">
+                <input
+                  placeholder="Enter reference ID (e.g. GPU-1 or PRJ-1)"
+                  value={refInput}
+                  onChange={(e) => setRefInput(e.target.value)}
+                />
+                <button className="primary" type="submit">Check status</button>
+              </div>
+              {refError && <p className="error-msg">{refError}</p>}
+              {refResult && (
+                <div className="track-result">
+                  <strong>{refResult.reference} · {refResult.status}</strong>
+                  <span>{refResult.title} ({refResult.kind})</span>
+                  <small>{refResult.remarks}</small>
+                </div>
+              )}
+            </form>
+          </div>
+
+          <div className="access-right">
+            <div className="mode-tabs">
+              <button
+                type="button"
+                className={`mode-tab ${accessTab === 'student' ? 'active' : ''}`}
+                onClick={() => setAccessTab('student')}
+              >
+                Student Portal
+              </button>
+              <button
+                type="button"
+                className={`mode-tab ${accessTab === 'faculty' ? 'active' : ''}`}
+                onClick={() => setAccessTab('faculty')}
+              >
+                Faculty &amp; Admin
+              </button>
+            </div>
+
+            {accessTab === 'student' ? (
+              <div className="access-card-body">
+                <h3>Ready to start with GPU compute?</h3>
+                <p className="muted">
+                  Create your Student account to submit DGX B200 GPU requests, enroll in workshops,
+                  and share your AI project across the Centre directory.
+                </p>
+                <div className="access-btn-stack">
+                  <Link to="/register" className="primary wide">
+                    Create Student Account <ArrowUpRight size={15} />
+                  </Link>
+                  <Link to="/login" className="secondary wide">
+                    Already registered? Student Sign In
+                  </Link>
+                </div>
+              </div>
+            ) : (
+              <div className="access-card-body">
+                <h3>Faculty Research &amp; Admin Governance</h3>
+                <p className="muted">
+                  Faculty members can guide projects and request dedicated compute. Centre administrators
+                  can approve GPU allocations, upload Centre videos, and export reports.
+                </p>
+                <div className="access-btn-stack">
+                  <Link to="/login?mode=admin" className="primary wide">
+                    Admin Console Login <ArrowUpRight size={15} />
+                  </Link>
+                  <Link to="/register" className="secondary wide">
+                    Faculty / Scholar Sign Up
+                  </Link>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Clean Single-Line Footer */}
+      <footer className="pub-footer-simple">
+        <span>© {new Date().getFullYear()} NVIDIA Centre of Excellence · Aditya University</span>
+        <span className="dev-credit">Developed by Sashank Reddy &amp; Manikanta Reddy</span>
+      </footer>
+
+      {/* Lightbox Modal */}
+      {activeMedia && (
+        <div className="modal-backdrop" onClick={() => setActiveMedia(null)} role="dialog" aria-modal="true">
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <div>
+                <span className="mono-tag">{activeMedia.category}</span>
+                <h3>{activeMedia.title}</h3>
+              </div>
+              <button className="icon-btn" onClick={() => setActiveMedia(null)} aria-label="Close modal">
+                <X size={18} />
+              </button>
+            </div>
+            <div className="modal-media-wrap">
+              <MediaRenderer item={activeMedia} autoPlay />
+            </div>
+            {activeMedia.description && <p className="muted">{activeMedia.description}</p>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
