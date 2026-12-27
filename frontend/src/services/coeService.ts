@@ -63,19 +63,19 @@ export function validateOutlookInEmailClient(email: string): { ok: boolean; reas
   const cleaned = (email || '').trim().toLowerCase();
   const parts = cleaned.split('@');
   if (parts.length !== 2 || !parts[0] || !parts[1] || !parts[1].includes('.')) {
-    return { ok: false, reason: 'Enter a valid Aditya University email address.' };
+    return { ok: false, reason: 'Enter a valid university Outlook (.in) email address.' };
   }
   const domain = parts[1];
   if (BLOCKED_DOMAINS.has(domain)) {
     return {
       ok: false,
-      reason: `@${domain} is not accepted. Use your Aditya University email ending in @adityauniversity.in.`,
+      reason: `@${domain} is not permitted. Use your university Outlook (.in) email such as 25b11aia75@adityauniversity.in.`,
     };
   }
   if (!domain.endsWith('.in')) {
     return {
       ok: false,
-      reason: 'Use your Aditya University email ending in @adityauniversity.in.',
+      reason: 'Only university Outlook (.in) domains are accepted (for example, 25b11aia75@adityauniversity.in).',
     };
   }
   return { ok: true, reason: '' };
@@ -208,7 +208,6 @@ export async function registerApplicant(payload: {
   area_of_interest?: string;
   technical_skills?: string;
   password: string;
-  verified_by_supabase?: boolean;
 }) {
   if (!['Student', 'Faculty', 'Research Scholar'].includes(payload.role.trim())) {
     throw new Error('Administrator account is fixed. Register as Student, Faculty, or Research Scholar.');
@@ -226,8 +225,6 @@ export async function registerApplicant(payload: {
       email: res.data.email || email,
       message: res.data.message,
       emailDelivery: res.data.email_delivery,
-      application: res.data.application,
-      user: res.data.user,
     };
   }
 

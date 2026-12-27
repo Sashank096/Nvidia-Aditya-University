@@ -27,14 +27,6 @@ def _seed_initial_media():
         if db.query(MediaItem).count() == 0:
             db.add_all(defaults)
             db.commit()
-        else:
-            for item in db.query(MediaItem).filter(MediaItem.media_type == "video").all():
-                item.title = "NVIDIA DGX B200 — The Foundation for Your AI Centre of Excellence"
-                item.description = "Official overview of the 8-GPU NVIDIA Blackwell DGX B200 architecture."
-                item.category = "Centre Video"
-                item.source_kind = "external"
-                item.external_url = "https://www.youtube.com/watch?v=y3RMZnkRl2A"
-            db.commit()
 
 _seed_initial_media()
 

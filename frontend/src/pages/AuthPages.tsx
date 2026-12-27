@@ -16,9 +16,20 @@ import {
   verifyApplicantEmail,
 } from '../services/coeService';
 import type { AuthUser, ProgrammeApplication } from '../types/coe';
-import { sendOutlookVerificationCode, verifyOutlookCode } from '../services/supabaseAuth';
 
 export type { AuthUser };
+
+const DEPARTMENTS = [
+  'AI & ML',
+  'Computer Science & Engineering',
+  'Information Technology',
+  'Electronics & Communication',
+  'Electrical & Electronics',
+  'Mechanical Engineering',
+  'Pharmacy',
+  'Data Science',
+  'Other',
+];
 
 function DevOtpHelper({
   email,
@@ -183,13 +194,13 @@ export function LoginPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
   }
 
   return (
-    <main className="auth-stage login-stage">
+    <main className="auth-stage">
       <div className="hero-glow" aria-hidden="true" />
       <div className="auth-topbar">
         <Link to="/" className="pill-btn ghost">
           <ArrowLeft size={15} /> Back to Showcase
         </Link>
-        <PartnerLockup />
+        <PartnerLockup compact />
       </div>
 
       <section className="auth-panel">
@@ -199,14 +210,14 @@ export function LoginPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
             ? 'Change / Reset Password'
             : mode === 'admin'
             ? 'Admin Command Sign In'
-            : 'Student & Faculty Access'}
+            : 'Student & Faculty Sign In'}
         </h1>
         <p className="muted">
           {view === 'forgot-request' || view === 'forgot-confirm'
-            ? 'Check your university email for a 6-digit code to reset your password.'
+            ? 'Verify your institutional email with a 6-digit security code to set a new password.'
             : mode === 'admin'
-            ? 'Administrator access for reviewing programme applications and managing the Centre.'
-            : 'Use your verified Aditya University account to check access approval and enter the Centre.'}
+            ? 'Fixed Administrator access to review programme applications, approve candidates manually, and manage the Centre.'
+            : 'Sign in with your verified university Outlook (.in) email (e.g. 25b11aia75@adityauniversity.in) to view your Application ID and live approval status.'}
         </p>
 
         <div className="mode-tabs" role="tablist">
@@ -221,7 +232,7 @@ export function LoginPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
               setNotice('');
             }}
           >
-            <GraduationCap size={16} /> Student / Faculty
+            <GraduationCap size={16} /> Student / Faculty Login
           </button>
           <button
             type="button"
@@ -241,21 +252,21 @@ export function LoginPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
         {view === 'login' && (
           <form onSubmit={handleSubmit} className="auth-form">
             <label>
-              {mode === 'admin' ? 'Administrator Email' : 'Aditya University Email'}
+              {mode === 'admin' ? 'Fixed Administrator Email' : 'University Outlook (.in) Email'}
               <input
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder={mode === 'admin' ? 'admin@gmail.com' : 'number@adityauniversity.in'}
+                placeholder="25b11aia75@adityauniversity.in"
               />
               {mode === 'student' && email && !emailPolicy.ok && (
                 <small className="error-msg">{emailPolicy.reason}</small>
               )}
               <small className="muted">
                 {mode === 'admin'
-                  ? 'Administrator access is restricted.'
-                  : 'Use your university email ending in @adityauniversity.in. Personal email accounts are not accepted.'}
+                  ? 'Administrator account is fixed; self-creating Admin accounts is disabled.'
+                  : 'Only institutional Outlook .in emails are accepted. Gmail & consumer webmail are blocked.'}
               </small>
             </label>
             <label>
@@ -271,7 +282,7 @@ export function LoginPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
             {notice && <p className="success-msg">{notice}</p>}
             {error && <p className="error-msg">{error}</p>}
             <button className="primary wide" disabled={busy || (mode === 'student' && !emailPolicy.ok)}>
-              {busy ? 'Signing in...' : mode === 'admin' ? 'Open Admin Console' : 'Sign In'}
+              {busy ? 'Signing in...' : mode === 'admin' ? 'Enter Admin Console' : 'Sign In & Check Application'}
               <ArrowUpRight size={15} />
             </button>
             <button
@@ -283,7 +294,7 @@ export function LoginPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
                 setNotice('');
               }}
             >
-              <LockKeyhole size={14} /> Forgot or Change Password
+              <LockKeyhole size={14} /> Forgot / Change Password via 6-Digit Code
             </button>
           </form>
         )}
@@ -293,9 +304,9 @@ export function LoginPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
             <div className="info-banner">
               <KeyRound size={17} className="lime-text shrink-0" />
               <div>
-                <strong>Email Verification</strong>
+                <strong>6-Digit Outlook Email Verification</strong>
                 <p className="muted" style={{ margin: '4px 0 0' }}>
-                  {notice || `Enter the 6-digit code sent to ${email}.`}
+                  {notice || `Enter the 6-digit password sent to ${email}.`}
                 </p>
               </div>
             </div>
@@ -332,7 +343,7 @@ export function LoginPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@adityauniversity.in"
+                placeholder="25b11aia75@adityauniversity.in"
               />
             </label>
             {notice && <p className="success-msg">{notice}</p>}
@@ -407,10 +418,8 @@ export function LoginPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
 
         {mode === 'student' && view === 'login' && (
           <div className="auth-foot">
-            Need Centre access?{' '}
-            <Link to="/register">
-              Request Access with University Email →
-            </Link>
+            New Student or Faculty applicant?{' '}
+            <Link to="/register">Verify Outlook (.in) &amp; Apply →</Link>
           </div>
         )}
       </section>
@@ -424,7 +433,7 @@ export function RegisterPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
     institutional_id: '',
     email: '',
     phone: '',
-    department: '',
+    department: 'AI & ML',
     role: 'Student',
     academic_year: '3rd Year',
     designation: '',
@@ -432,11 +441,9 @@ export function RegisterPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
     area_of_interest: '',
     technical_skills: '',
     password: '',
-    other_academic_year: '',
   });
   const [step, setStep] = useState<'form' | 'verify' | 'submitted'>('form');
   const [otp, setOtp] = useState('');
-  const [emailVerified, setEmailVerified] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -454,32 +461,19 @@ export function RegisterPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
       setError(emailCheck.reason);
       return;
     }
-    if (!emailVerified) {
-      setError('Verify your university Outlook email before submitting the application.');
-      return;
-    }
     setBusy(true);
     try {
-      const email = form.email.trim().toLowerCase();
       const payload = {
         ...form,
-        email,
-        academic_year:
-          form.role === 'Student'
-            ? form.academic_year === 'Other'
-              ? form.other_academic_year.trim()
-              : form.academic_year
-            : undefined,
+        email: form.email.trim().toLowerCase(),
+        academic_year: form.role === 'Student' ? form.academic_year : undefined,
         designation: form.role !== 'Student' ? form.designation || form.role : undefined,
-        verified_by_supabase: true,
       };
       const res = await registerApplicant(payload);
-      if (res.application) setSubmittedApp(res.application);
-      if (res.user) setVerifiedUser(res.user);
-      setNotice(res.message || 'Your application was received and is under Administrator review.');
-      setStep('submitted');
+      setNotice(res.message || `6-digit verification code sent to ${payload.email}.`);
+      setStep('verify');
     } catch (err: any) {
-      setError(err?.message || 'Could not send the verification code');
+      setError(err?.response?.data?.detail || err?.message || 'Could not start registration');
     } finally {
       setBusy(false);
     }
@@ -490,11 +484,14 @@ export function RegisterPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
     setError('');
     setBusy(true);
     try {
-      const email = form.email.trim().toLowerCase();
-      await verifyOutlookCode(email, otp);
-      setEmailVerified(true);
-      setNotice('University Outlook email verified successfully.');
-      setStep('form');
+      const res = await verifyApplicantEmail(form.email, otp, form.password);
+      if (res.application) {
+        setSubmittedApp(res.application);
+      }
+      if (res.user) {
+        setVerifiedUser(res.user);
+      }
+      setStep('submitted');
     } catch (err: any) {
       setError(err?.response?.data?.detail || err?.message || 'Invalid 6-digit verification code');
     } finally {
@@ -505,8 +502,8 @@ export function RegisterPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
   async function handleResend() {
     setError('');
     try {
-      await sendOutlookVerificationCode(form.email.trim().toLowerCase());
-      setNotice(`A new 6-digit verification code was sent to ${form.email.trim().toLowerCase()}.`);
+      const res = await resendVerificationCode(form.email);
+      setNotice(res.message || `A new 6-digit verification code was sent to ${form.email}.`);
     } catch (err: any) {
       setError(err?.response?.data?.detail || err?.message || 'Could not resend code');
     }
@@ -526,16 +523,16 @@ export function RegisterPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
         <div className="mono-eyebrow">PROGRAMME ENTRY · OUTLOOK (.IN) VERIFICATION</div>
         <h1>
           {step === 'form'
-            ? 'Request NVIDIA CoE Centre Access'
+            ? 'Apply for NVIDIA CoE Programme Entry'
             : step === 'verify'
             ? 'Verify Your University Outlook Email'
             : 'Application Completed & Tracked'}
         </h1>
         <p className="muted">
           {step === 'form'
-            ? 'Students and Faculty can request access with a verified university Outlook (.in) email (e.g. number@adityauniversity.in). Personal email accounts are not accepted.'
+            ? 'Students and Faculty must register with a verified university Outlook (.in) email (e.g. 25b11aia75@adityauniversity.in). Gmail and public webmail are rejected.'
             : step === 'verify'
-            ? `Enter the 6-digit university verification code sent to ${form.email}.`
+            ? `Enter the 6-digit AWS Amplify / institutional verification password sent to ${form.email}.`
             : 'Your application confirmation email with your Application ID has been sent. Track Admin review and manual approval below.'}
         </p>
 
@@ -548,7 +545,7 @@ export function RegisterPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
                 minLength={2}
                 value={form.full_name}
                 onChange={(e) => setForm({ ...form, full_name: e.target.value })}
-                placeholder="Enter full name"
+                placeholder="e.g., Sashank Reddy Sathi"
               />
             </label>
             <label>
@@ -558,43 +555,18 @@ export function RegisterPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
                 minLength={2}
                 value={form.institutional_id}
                 onChange={(e) => setForm({ ...form, institutional_id: e.target.value })}
-                placeholder="Enter roll number or faculty ID"
+                placeholder="e.g., 25B11AIA75 or FAC001"
               />
             </label>
             <label>
               University Outlook (.in) Email
-              <div className="verify-email-row">
-                <input
-                  type="email"
-                  required
-                  value={form.email}
-                  onChange={(e) => {
-                    setForm({ ...form, email: e.target.value });
-                    setEmailVerified(false);
-                  }}
-                  placeholder="number@adityauniversity.in"
-                />
-                <button
-                  type="button"
-                  className={emailVerified ? 'verify-email-btn verified' : 'verify-email-btn'}
-                  disabled={!emailCheck.ok || busy || emailVerified}
-                  onClick={async () => {
-                    setError('');
-                    setBusy(true);
-                    try {
-                      await sendOutlookVerificationCode(form.email.trim().toLowerCase());
-                      setNotice(`6-digit OTP sent to ${form.email.trim().toLowerCase()}.`);
-                      setStep('verify');
-                    } catch (err: any) {
-                      setError(err?.message || 'Could not send the verification code');
-                    } finally {
-                      setBusy(false);
-                    }
-                  }}
-                >
-                  {emailVerified ? 'Verified' : busy ? 'Sending…' : 'Verify'}
-                </button>
-              </div>
+              <input
+                type="email"
+                required
+                value={form.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                placeholder="25b11aia75@adityauniversity.in"
+              />
               {form.email && !emailCheck.ok && <small className="error-msg">{emailCheck.reason}</small>}
               <small className="muted">Only Outlook (.in) university mail is accepted.</small>
             </label>
@@ -606,18 +578,21 @@ export function RegisterPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
                 maxLength={20}
                 value={form.phone}
                 onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                placeholder="Enter mobile number"
+                placeholder="10-digit mobile number"
               />
             </label>
             <label>
-              Branch
-              <input
-                required
+              Department
+              <select
                 value={form.department}
-                onChange={(e) => setForm({ ...form, department: e.target.value.toUpperCase() })}
-                placeholder="Enter branch"
-                style={{ textTransform: 'uppercase' }}
-              />
+                onChange={(e) => setForm({ ...form, department: e.target.value })}
+              >
+                {DEPARTMENTS.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
             </label>
             <label>
               Role
@@ -655,18 +630,7 @@ export function RegisterPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
                   <option>3rd Year</option>
                   <option>4th Year</option>
                   <option>PG / M.Tech / MCA</option>
-                  <option>Other</option>
                 </select>
-                {form.academic_year === 'Other' && (
-                  <input
-                    required
-                    value={form.other_academic_year}
-                    onChange={(e) =>
-                      setForm({ ...form, other_academic_year: e.target.value })
-                    }
-                    placeholder="Enter year or study level"
-                  />
-                )}
               </label>
             ) : (
               <label>
@@ -674,7 +638,7 @@ export function RegisterPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
                 <input
                   value={form.designation}
                   onChange={(e) => setForm({ ...form, designation: e.target.value })}
-                  placeholder="Enter designation"
+                  placeholder="Assistant Professor / PhD Scholar"
                 />
               </label>
             )}
@@ -709,12 +673,8 @@ export function RegisterPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
             {error && <p className="error-msg full">{error}</p>}
 
             <div className="full">
-              <button className="primary wide" disabled={busy || !emailCheck.ok || !emailVerified}>
-                {busy
-                  ? 'Submitting Application...'
-                  : emailVerified
-                  ? 'Submit Application'
-                  : 'Verify Outlook Email Before Submission'}
+              <button className="primary wide" disabled={busy || !emailCheck.ok}>
+                {busy ? 'Sending 6-Digit Verification Code...' : 'Send 6-Digit Outlook Verification Code'}
                 <ArrowUpRight size={15} />
               </button>
             </div>
@@ -752,7 +712,7 @@ export function RegisterPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
 
             <div className="row-actions" style={{ marginTop: 4 }}>
               <button className="primary wide" disabled={busy || otp.length !== 6}>
-                {busy ? 'Verifying Email...' : 'Verify 6-Digit Code'}
+                {busy ? 'Verifying & Submitting Application...' : 'Verify 6-Digit Code & Submit Application'}
                 <ArrowUpRight size={15} />
               </button>
               <button type="button" className="secondary" onClick={handleResend}>
@@ -767,10 +727,10 @@ export function RegisterPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
             <div className="info-banner">
               <MailCheck size={18} className="lime-text shrink-0" />
               <div>
-                <strong>Application Submitted Successfully</strong>
+                <strong>Confirmation Email Sent to {form.email}</strong>
                 <p className="muted" style={{ margin: '4px 0 0' }}>
-                  A confirmation email has been sent to <strong>{form.email}</strong>. Your application is now under Admin review under ID{' '}
-                  <code>{submittedApp?.application_id}</code>. Sign in to your account anytime to track the progress. After the Admin approves it, you will receive another official email confirming that you are in the programme.
+                  Your application has been successfully completed and is now tracked under ID{' '}
+                  <code>{submittedApp?.application_id}</code>. Once the Admin reviews and manually approves your application, you will receive your official programme registration proof email.
                 </p>
               </div>
             </div>
@@ -790,7 +750,7 @@ export function RegisterPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
                   }
                 }}
               >
-                Sign In to Track Application <ArrowUpRight size={15} />
+                Open Application Tracker Dashboard <ArrowUpRight size={15} />
               </button>
               <Link to={`/track?ref=${encodeURIComponent(submittedApp?.application_id || '')}`} className="secondary">
                 Shareable Tracking Link

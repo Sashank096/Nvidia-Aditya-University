@@ -6,28 +6,17 @@ from .models import User
 from .security import hash_password
 from .services.applications import create_application_for_user
 
-PRIMARY_ADMIN_EMAIL = "sathisashankreddy@gmail.com"
-SECONDARY_ADMIN_EMAIL = "mvmanikantareddy2008@gmail.com"
+FIXED_ADMIN_EMAIL = "25b11aia75@adityauniversity.in"
 
 LOCAL_DEV_ACCOUNTS = [
     {
-        "full_name": "S.N.V. Sashank Reddy",
-        "institutional_id": "ADMIN-SASHANK",
-        "email": PRIMARY_ADMIN_EMAIL,
+        "full_name": "Aditya University CoE Admin",
+        "institutional_id": "ADMIN",
+        "email": FIXED_ADMIN_EMAIL,
         "phone": "9999999999",
         "department": "NVIDIA CoE",
         "role": "Admin",
-        "designation": "Centre Administrator",
-        "password": os.getenv("LOCAL_ADMIN_PASSWORD", "LocalDevAdmin@2026"),
-    },
-    {
-        "full_name": "M.V. Manikanta Reddy",
-        "institutional_id": "ADMIN-MANIKANTA",
-        "email": SECONDARY_ADMIN_EMAIL,
-        "phone": "9999999998",
-        "department": "NVIDIA CoE",
-        "role": "Admin",
-        "designation": "Centre Administrator",
+        "designation": "Fixed Centre Administrator",
         "password": os.getenv("LOCAL_ADMIN_PASSWORD", "LocalDevAdmin@2026"),
     },
     {
@@ -64,13 +53,6 @@ def seed_local_accounts():
     with SessionLocal() as db:
         created = []
         now = datetime.now(timezone.utc)
-        old_fixed_admin = db.query(User).filter(
-            (User.email == "25b11aia75@adityauniversity.in") |
-            (User.institutional_id == "ADMIN")
-        ).first()
-        if old_fixed_admin and old_fixed_admin.email not in (PRIMARY_ADMIN_EMAIL, SECONDARY_ADMIN_EMAIL):
-            db.delete(old_fixed_admin)
-            db.commit()
         for acc in LOCAL_DEV_ACCOUNTS:
             exists = (
                 db.query(User)
@@ -79,9 +61,7 @@ def seed_local_accounts():
             )
             if exists:
                 if acc["role"] == "Admin":
-                    exists.full_name = acc["full_name"]
-                    exists.institutional_id = acc["institutional_id"]
-                    exists.email = acc["email"]
+                    exists.email = FIXED_ADMIN_EMAIL
                     exists.role = "Admin"
                     exists.is_active = True
                     exists.is_approved = True
