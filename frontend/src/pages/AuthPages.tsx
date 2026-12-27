@@ -16,7 +16,6 @@ import {
   verifyApplicantEmail,
 } from '../services/coeService';
 import type { AuthUser, ProgrammeApplication } from '../types/coe';
-import { sendOutlookVerificationCode, verifyOutlookCode } from '../services/supabaseAuth';
 
 export type { AuthUser };
 
@@ -454,10 +453,6 @@ export function RegisterPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
       setError(emailCheck.reason);
       return;
     }
-    if (!emailVerified) {
-      setError('Verify your university Outlook email before submitting the application.');
-      return;
-    }
     setBusy(true);
     try {
       const email = form.email.trim().toLowerCase();
@@ -471,13 +466,10 @@ export function RegisterPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
               : form.academic_year
             : undefined,
         designation: form.role !== 'Student' ? form.designation || form.role : undefined,
-        verified_by_supabase: true,
       };
       const res = await registerApplicant(payload);
-      if (res.application) setSubmittedApp(res.application);
-      if (res.user) setVerifiedUser(res.user);
-      setNotice(res.message || 'Your application was received and is under Administrator review.');
-      setStep('submitted');
+      setNotice(res.message || `A 6-digit verification code was sent to ${email}.`);
+      setStep('verify');
     } catch (err: any) {
       setError(err?.message || 'Could not send the verification code');
     } finally {
@@ -491,10 +483,11 @@ export function RegisterPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
     setBusy(true);
     try {
       const email = form.email.trim().toLowerCase();
-      await verifyOutlookCode(email, otp);
-      setEmailVerified(true);
-      setNotice('University Outlook email verified successfully.');
-      setStep('form');
+      const res = await verifyApplicantEmail(email, otp, form.password);
+      if (res.application) setSubmittedApp(res.application);
+      if (res.user) setVerifiedUser(res.user);
+      setNotice('Your application was received and is under Administrator review.');
+      setStep('submitted');
     } catch (err: any) {
       setError(err?.response?.data?.detail || err?.message || 'Invalid 6-digit verification code');
     } finally {
@@ -505,8 +498,8 @@ export function RegisterPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
   async function handleResend() {
     setError('');
     try {
-      await sendOutlookVerificationCode(form.email.trim().toLowerCase());
-      setNotice(`A new 6-digit verification code was sent to ${form.email.trim().toLowerCase()}.`);
+      const res = await resendVerificationCode(form.email.trim().toLowerCase());
+      setNotice(res.message || `A new 6-digit verification code was sent to ${form.email.trim().toLowerCase()}.`);
     } catch (err: any) {
       setError(err?.response?.data?.detail || err?.message || 'Could not resend code');
     }
@@ -576,23 +569,13 @@ export function RegisterPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
                 />
                 <button
                   type="button"
-                  className={emailVerified ? 'verify-email-btn verified' : 'verify-email-btn'}
-                  disabled={!emailCheck.ok || busy || emailVerified}
+                  className="verify-email-btn"
+                  disabled={!emailCheck.ok || busy}
                   onClick={async () => {
-                    setError('');
-                    setBusy(true);
-                    try {
-                      await sendOutlookVerificationCode(form.email.trim().toLowerCase());
-                      setNotice(`6-digit OTP sent to ${form.email.trim().toLowerCase()}.`);
-                      setStep('verify');
-                    } catch (err: any) {
-                      setError(err?.message || 'Could not send the verification code');
-                    } finally {
-                      setBusy(false);
-                    }
+                    document.querySelector<HTMLFormElement>('.register-panel form')?.requestSubmit();
                   }}
                 >
-                  {emailVerified ? 'Verified' : busy ? 'Sending…' : 'Verify'}
+                  {busy ? 'Sending…' : 'Verify'}
                 </button>
               </div>
               {form.email && !emailCheck.ok && <small className="error-msg">{emailCheck.reason}</small>}
@@ -709,12 +692,10 @@ export function RegisterPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
             {error && <p className="error-msg full">{error}</p>}
 
             <div className="full">
-              <button className="primary wide" disabled={busy || !emailCheck.ok || !emailVerified}>
+              <button className="primary wide" disabled={busy || !emailCheck.ok}>
                 {busy
-                  ? 'Submitting Application...'
-                  : emailVerified
-                  ? 'Submit Application'
-                  : 'Verify Outlook Email Before Submission'}
+                  ? 'Sending Verification Code...'
+                  : 'Verify Outlook Email'}
                 <ArrowUpRight size={15} />
               </button>
             </div>
@@ -728,7 +709,7 @@ export function RegisterPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
               <div>
                 <strong>Check your Outlook inbox ({form.email})</strong>
                 <p className="muted" style={{ margin: '4px 0 0' }}>
-                  {notice || 'Enter the 6-digit password from AWS Amplify / Aditya University CoE to verify your email and receive your Application ID.'}
+                  {notice || 'Enter the 6-digit verification code sent by NVIDIA CoE × Aditya University to verify your email and submit your application.'}
                 </p>
               </div>
             </div>
@@ -742,7 +723,7 @@ export function RegisterPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
                 maxLength={6}
                 value={otp}
                 onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                placeholder="e.g., 482910"
+                placeholder="Enter 6-digit code"
               />
             </label>
 
@@ -752,7 +733,7 @@ export function RegisterPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
 
             <div className="row-actions" style={{ marginTop: 4 }}>
               <button className="primary wide" disabled={busy || otp.length !== 6}>
-                {busy ? 'Verifying Email...' : 'Verify 6-Digit Code'}
+                {busy ? 'Verifying & Submitting...' : 'Verify Code & Submit Application'}
                 <ArrowUpRight size={15} />
               </button>
               <button type="button" className="secondary" onClick={handleResend}>

@@ -32,7 +32,8 @@ def send_email(to_email: str, subject: str, html_body: str, text_body: str, kind
     sender = (settings.SMTP_FROM or settings.SMTP_USER or "noreply@adityauniversity.in").strip()
     smtp_ready = bool(settings.SMTP_USER.strip() and settings.SMTP_PASSWORD.strip())
 
-    if settings.MAIL_PROVIDER == "outlook_smtp" and smtp_ready:
+    provider = (settings.MAIL_PROVIDER or "gmail_smtp").strip().lower()
+    if provider in ("gmail_smtp", "outlook_smtp") and smtp_ready:
         msg = EmailMessage()
         msg["Subject"] = subject
         msg["From"] = sender
@@ -46,10 +47,10 @@ def send_email(to_email: str, subject: str, html_body: str, text_body: str, kind
                 server.ehlo()
                 server.login(settings.SMTP_USER.strip(), settings.SMTP_PASSWORD)
                 server.send_message(msg)
-            return {"sent": True, "provider": "outlook_smtp", "to": to_email, "subject": subject}
+            return {"sent": True, "provider": provider, "to": to_email, "subject": subject}
         except Exception as exc:
-            logger.warning("Outlook SMTP delivery failed for %s: %s", to_email, exc)
-            return {"sent": False, "provider": "outlook_smtp", "to": to_email, "subject": subject, "error": str(exc)}
+            logger.warning("%s SMTP delivery failed for %s: %s", provider, to_email, exc)
+            return {"sent": False, "provider": provider, "to": to_email, "subject": subject, "error": str(exc)}
 
     if settings.APP_ENV == "development":
         entry = {

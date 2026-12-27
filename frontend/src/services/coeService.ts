@@ -208,7 +208,6 @@ export async function registerApplicant(payload: {
   area_of_interest?: string;
   technical_skills?: string;
   password: string;
-  verified_by_supabase?: boolean;
 }) {
   if (!['Student', 'Faculty', 'Research Scholar'].includes(payload.role.trim())) {
     throw new Error('Administrator account is fixed. Register as Student, Faculty, or Research Scholar.');

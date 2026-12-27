@@ -189,21 +189,10 @@ def register(data:Register, db:Session=Depends(get_db)):
         hashed_password=hash_password(data.password),
         is_active=True,
         is_approved=not settings.REGISTRATION_APPROVAL_REQUIRED,
-        email_verified=bool(data.verified_by_supabase),
-        email_verified_at=datetime.now(timezone.utc) if data.verified_by_supabase else None,
+        email_verified=False,
+        email_verified_at=None,
     )
     db.add(u); db.commit(); db.refresh(u)
-
-    if data.verified_by_supabase:
-        app_rec, _, mail_res = create_application_for_user(db, u, send_email=True)
-        return {
-            "verification_required": False,
-            "email": u.email,
-            "message": "Your Outlook email is verified. Your application has been received and is under manual Administrator review.",
-            "email_delivery": mail_res,
-            "user": user_out(u),
-            "application": app_out(app_rec),
-        }
 
     otp = _issue_verification_otp(u)
     db.commit()
