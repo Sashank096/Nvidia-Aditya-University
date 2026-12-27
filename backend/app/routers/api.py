@@ -17,6 +17,7 @@ from ..services.email_policy import validate_outlook_in_email
 from ..services.mailer import (
     DEV_OUTBOX,
     send_application_status_email,
+    send_password_reset_otp_email,
     send_verification_otp_email,
 )
 from ..services.applications import (
@@ -279,6 +280,73 @@ def login(data:Login,db:Session=Depends(get_db)):
 @router.get("/auth/me")
 def me(u:User=Depends(current_user)): return user_out(u)
 
+
+def _validate_password_policy(password: str):
+    if (
+        len(password) < 8
+        or not re.search(r"[A-Z]", password)
+        or not re.search(r"[a-z]", password)
+        or not re.search(r"[0-9]", password)
+        or not re.search(r"[^A-Za-z0-9]", password)
+    ):
+        raise HTTPException(
+            400,
+            "Password must be at least 8 characters and include uppercase, lowercase, number, and symbol (e.g. Aditya@123).",
+        )
+
+
+@router.post("/auth/change-password")
+def change_password(data: ChangePasswordIn, db: Session = Depends(get_db), u: User = Depends(current_user)):
+    if not verify_password(data.current_password, u.hashed_password):
+        raise HTTPException(400, "Current password is incorrect")
+    _validate_password_policy(data.new_password)
+    if verify_password(data.new_password, u.hashed_password):
+        raise HTTPException(400, "New password must be different from your current password")
+    u.hashed_password = hash_password(data.new_password)
+    db.add(AuditLog(actor_id=u.id, action="password_change", entity="user", entity_id=u.id, detail=u.email))
+    db.commit()
+    return {"message": "Password changed successfully."}
+
+
+@router.post("/auth/forgot-password")
+def forgot_password(data: ForgotPasswordIn, db: Session = Depends(get_db)):
+    email = data.email.strip().lower()
+    u = db.query(User).filter(User.email == email, User.is_active == True).first()
+    if not u:
+        raise HTTPException(404, "No active account found for this email")
+    if u.role != "Admin":
+        ok, policy_msg = validate_outlook_in_email(email)
+        if not ok:
+            raise HTTPException(403, policy_msg)
+    otp = _issue_verification_otp(u)
+    db.commit()
+    mail_res = send_password_reset_otp_email(u.email, u.full_name, otp)
+    return {
+        "message": f"A 6-digit password reset code was sent to {u.email}.",
+        "expires_in_minutes": settings.OTP_EXPIRE_MINUTES,
+        "email_delivery": mail_res,
+    }
+
+
+@router.post("/auth/reset-password")
+def reset_password(data: ResetPasswordIn, db: Session = Depends(get_db)):
+    email = data.email.strip().lower()
+    u = db.query(User).filter(User.email == email, User.is_active == True).first()
+    if not u:
+        raise HTTPException(404, "No active account found for this email")
+    exp = _as_utc(u.verification_code_expires_at)
+    if not exp or datetime.now(timezone.utc) > exp:
+        raise HTTPException(400, "Reset code has expired. Please request a new 6-digit code.")
+    if not verify_otp(email, data.code, u.verification_code_hash):
+        raise HTTPException(400, "Invalid 6-digit password reset code.")
+    _validate_password_policy(data.new_password)
+    u.hashed_password = hash_password(data.new_password)
+    u.verification_code_hash = None
+    u.verification_code_expires_at = None
+    db.add(AuditLog(actor_id=u.id, action="password_reset", entity="user", entity_id=u.id, detail=u.email))
+    db.commit()
+    return {"message": "Password reset successfully. Sign in with your new password."}
+
 @router.get("/applications/me")
 def my_application(db:Session=Depends(get_db), u:User=Depends(current_user)):
     if u.role == "Admin":
@@ -393,6 +461,8 @@ def users(search:str="",role:str="",department:str="",skip:int=0,limit:int=100,d
 def user_status(uid:int,active:bool,approved:Optional[bool]=None,db:Session=Depends(get_db),a:User=Depends(roles("Admin"))):
     u=db.query(User).get(uid)
     if not u: raise HTTPException(404,"User not found")
+    if u.role == "Admin":
+        raise HTTPException(403, "Fixed Administrator account cannot be modified or deactivated")
     u.is_active=active
     if approved is not None: u.is_approved=approved
     db.add(AuditLog(actor_id=a.id,action="user_status",entity="user",entity_id=uid,detail=f"active={active}, approved={approved}"))

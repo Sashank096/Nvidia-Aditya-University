@@ -7,6 +7,11 @@ export const handler: PreSignUpTriggerHandler = async (event) => {
     return event;
   }
 
+  const requestedRole = (event.request.userAttributes?.['custom:role'] || '').trim().toLowerCase();
+  if (requestedRole === 'admin') {
+    throw new Error('Administrator account is fixed and cannot be self-created.');
+  }
+
   const email = (event.request.userAttributes?.email || event.userName || '').trim().toLowerCase();
   const check = await validateOutlookInEmail(email);
   if (!check.ok) {

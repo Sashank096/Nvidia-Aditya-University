@@ -1,15 +1,18 @@
 import { FormEvent, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ArrowUpRight, Shield, GraduationCap, MailCheck, RefreshCw, KeyRound } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Shield, GraduationCap, MailCheck, RefreshCw, KeyRound, LockKeyhole } from 'lucide-react';
 import { PartnerLockup } from '../components/BrandLogos';
 import ApplicationTracker from '../components/ApplicationTracker';
 import {
+  confirmPasswordResetCode,
   fetchDevOutbox,
   loginUser,
   PROGRAMME_TRACKS,
   registerApplicant,
+  requestPasswordReset,
   resendVerificationCode,
   validateOutlookInEmailClient,
+  validatePasswordPolicy,
   verifyApplicantEmail,
 } from '../services/coeService';
 import type { AuthUser, ProgrammeApplication } from '../types/coe';
@@ -28,14 +31,20 @@ const DEPARTMENTS = [
   'Other',
 ];
 
-function DevOtpHelper({ email }: { email: string }) {
+function DevOtpHelper({
+  email,
+  kind = 'verification_otp',
+}: {
+  email: string;
+  kind?: 'verification_otp' | 'password_reset_otp';
+}) {
   const [devCode, setDevCode] = useState<string>('');
   const [checked, setChecked] = useState(false);
 
   async function loadLatestOtp() {
     const outbox = await fetchDevOutbox();
     const match = outbox.find(
-      (m) => m.kind === 'verification_otp' && String(m.to).toLowerCase() === email.toLowerCase()
+      (m) => m.kind === kind && String(m.to).toLowerCase() === email.toLowerCase()
     );
     setDevCode(match?.meta?.otp_code || '');
     setChecked(true);
@@ -52,7 +61,7 @@ function DevOtpHelper({ email }: { email: string }) {
       {checked && (
         <small className="muted" style={{ display: 'block', marginTop: 6 }}>
           {devCode
-            ? `Latest 6-digit OTP in local dev outbox: ${devCode}`
+            ? `Latest 6-digit code in local dev outbox: ${devCode}`
             : 'No local dev outbox entry found (Outlook SMTP or AWS Cognito delivery is active).'}
         </small>
       )}
@@ -67,24 +76,38 @@ export function LoginPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [otp, setOtp] = useState('');
-  const [needsVerify, setNeedsVerify] = useState(false);
-  const [verifyNotice, setVerifyNotice] = useState('');
+  const [view, setView] = useState<'login' | 'verify' | 'forgot-request' | 'forgot-confirm'>('login');
+  const [resetCode, setResetCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const nav = useNavigate();
 
   const emailPolicy = mode === 'student' && email ? validateOutlookInEmailClient(email) : { ok: true, reason: '' };
+  const newPwPolicy = newPassword ? validatePasswordPolicy(newPassword) : { ok: true, reason: '' };
+
+  function resetToLogin(keepEmail = true) {
+    setView('login');
+    setOtp('');
+    setResetCode('');
+    setNewPassword('');
+    setConfirmNewPassword('');
+    setError('');
+    if (!keepEmail) setEmail('');
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError('');
-    setVerifyNotice('');
+    setNotice('');
     setBusy(true);
     try {
       const res = await loginUser(email, password, mode);
       if (res.verificationRequired) {
-        setNeedsVerify(true);
-        setVerifyNotice(res.message || `Enter the 6-digit verification code sent to ${res.email}.`);
+        setView('verify');
+        setNotice(res.message || `Enter the 6-digit verification code sent to ${res.email}.`);
         setBusy(false);
         return;
       }
@@ -109,8 +132,8 @@ export function LoginPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
         onAuth(res.user);
         nav('/portal');
       } else {
-        setNeedsVerify(false);
-        setVerifyNotice('Email verified. Please sign in now.');
+        setView('login');
+        setNotice('Email verified. Please sign in now.');
       }
     } catch (err: any) {
       setError(err?.response?.data?.detail || err?.message || 'Invalid 6-digit verification code');
@@ -121,12 +144,52 @@ export function LoginPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
 
   async function handleResend() {
     setError('');
-    setVerifyNotice('');
+    setNotice('');
     try {
       const res = await resendVerificationCode(email);
-      setVerifyNotice(res.message || `A new 6-digit code was sent to ${email}.`);
+      setNotice(res.message || `A new 6-digit code was sent to ${email}.`);
     } catch (err: any) {
       setError(err?.response?.data?.detail || err?.message || 'Could not resend verification code');
+    }
+  }
+
+  async function handleForgotRequest(e: FormEvent) {
+    e.preventDefault();
+    setError('');
+    setNotice('');
+    setBusy(true);
+    try {
+      const res = await requestPasswordReset(email);
+      setNotice(res.message || `A 6-digit password reset code was sent to ${email}.`);
+      setView('forgot-confirm');
+    } catch (err: any) {
+      setError(err?.response?.data?.detail || err?.message || 'Could not start password reset');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleForgotConfirm(e: FormEvent) {
+    e.preventDefault();
+    setError('');
+    if (!newPwPolicy.ok) {
+      setError(newPwPolicy.reason);
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setError('New password and confirmation do not match.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await confirmPasswordResetCode(email, resetCode, newPassword);
+      setPassword('');
+      resetToLogin(true);
+      setNotice(res.message || 'Password updated successfully. Sign in with your new password.');
+    } catch (err: any) {
+      setError(err?.response?.data?.detail || err?.message || 'Could not reset password');
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -142,10 +205,18 @@ export function LoginPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
 
       <section className="auth-panel">
         <div className="mono-eyebrow">ADITYA UNIVERSITY × NVIDIA COE</div>
-        <h1>{mode === 'admin' ? 'Admin Command Sign In' : 'Student & Faculty Sign In'}</h1>
+        <h1>
+          {view === 'forgot-request' || view === 'forgot-confirm'
+            ? 'Change / Reset Password'
+            : mode === 'admin'
+            ? 'Admin Command Sign In'
+            : 'Student & Faculty Sign In'}
+        </h1>
         <p className="muted">
-          {mode === 'admin'
-            ? 'Review programme applications, manually approve applicants, and manage Centre resources.'
+          {view === 'forgot-request' || view === 'forgot-confirm'
+            ? 'Verify your institutional email with a 6-digit security code to set a new password.'
+            : mode === 'admin'
+            ? 'Fixed Administrator access to review programme applications, approve candidates manually, and manage the Centre.'
             : 'Sign in with your verified university Outlook (.in) email (e.g. 25b11aia75@adityauniversity.in) to view your Application ID and live approval status.'}
         </p>
 
@@ -157,8 +228,8 @@ export function LoginPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
             className={`mode-tab ${mode === 'student' ? 'active' : ''}`}
             onClick={() => {
               setMode('student');
-              setNeedsVerify(false);
-              setError('');
+              resetToLogin(true);
+              setNotice('');
             }}
           >
             <GraduationCap size={16} /> Student / Faculty Login
@@ -170,33 +241,33 @@ export function LoginPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
             className={`mode-tab ${mode === 'admin' ? 'active' : ''}`}
             onClick={() => {
               setMode('admin');
-              setNeedsVerify(false);
-              setError('');
+              resetToLogin(true);
+              setNotice('');
             }}
           >
             <Shield size={16} /> Admin Login
           </button>
         </div>
 
-        {!needsVerify ? (
+        {view === 'login' && (
           <form onSubmit={handleSubmit} className="auth-form">
             <label>
-              {mode === 'admin' ? 'Administrator Email' : 'University Outlook (.in) Email'}
+              {mode === 'admin' ? 'Fixed Administrator Email' : 'University Outlook (.in) Email'}
               <input
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder={mode === 'admin' ? 'admin@aditya.ac.in' : '25b11aia75@adityauniversity.in'}
+                placeholder="25b11aia75@adityauniversity.in"
               />
               {mode === 'student' && email && !emailPolicy.ok && (
                 <small className="error-msg">{emailPolicy.reason}</small>
               )}
-              {mode === 'student' && (
-                <small className="muted">
-                  Only institutional Outlook <code>.in</code> emails are accepted. Gmail &amp; consumer webmail are blocked.
-                </small>
-              )}
+              <small className="muted">
+                {mode === 'admin'
+                  ? 'Administrator account is fixed; self-creating Admin accounts is disabled.'
+                  : 'Only institutional Outlook .in emails are accepted. Gmail & consumer webmail are blocked.'}
+              </small>
             </label>
             <label>
               Password
@@ -208,21 +279,34 @@ export function LoginPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
                 placeholder="Enter your password"
               />
             </label>
-            {verifyNotice && <p className="success-msg">{verifyNotice}</p>}
+            {notice && <p className="success-msg">{notice}</p>}
             {error && <p className="error-msg">{error}</p>}
             <button className="primary wide" disabled={busy || (mode === 'student' && !emailPolicy.ok)}>
               {busy ? 'Signing in...' : mode === 'admin' ? 'Enter Admin Console' : 'Sign In & Check Application'}
               <ArrowUpRight size={15} />
             </button>
+            <button
+              type="button"
+              className="secondary wide"
+              onClick={() => {
+                setView('forgot-request');
+                setError('');
+                setNotice('');
+              }}
+            >
+              <LockKeyhole size={14} /> Forgot / Change Password via 6-Digit Code
+            </button>
           </form>
-        ) : (
+        )}
+
+        {view === 'verify' && (
           <form onSubmit={handleVerifyLoginOtp} className="auth-form">
             <div className="info-banner">
               <KeyRound size={17} className="lime-text shrink-0" />
               <div>
                 <strong>6-Digit Outlook Email Verification</strong>
                 <p className="muted" style={{ margin: '4px 0 0' }}>
-                  {verifyNotice || `Enter the 6-digit password sent to ${email}.`}
+                  {notice || `Enter the 6-digit password sent to ${email}.`}
                 </p>
               </div>
             </div>
@@ -238,7 +322,7 @@ export function LoginPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
                 placeholder="Enter 6-digit code"
               />
             </label>
-            <DevOtpHelper email={email} />
+            <DevOtpHelper email={email} kind="verification_otp" />
             {error && <p className="error-msg">{error}</p>}
             <button className="primary wide" disabled={busy || otp.length !== 6}>
               {busy ? 'Verifying...' : 'Verify 6-Digit Code & Continue'}
@@ -250,7 +334,89 @@ export function LoginPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
           </form>
         )}
 
-        {mode === 'student' && (
+        {view === 'forgot-request' && (
+          <form onSubmit={handleForgotRequest} className="auth-form">
+            <label>
+              Account Email Address
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="25b11aia75@adityauniversity.in"
+              />
+            </label>
+            {notice && <p className="success-msg">{notice}</p>}
+            {error && <p className="error-msg">{error}</p>}
+            <button className="primary wide" disabled={busy}>
+              {busy ? 'Sending Reset Code...' : 'Send 6-Digit Reset Code'}
+              <ArrowUpRight size={15} />
+            </button>
+            <button type="button" className="secondary wide" onClick={() => resetToLogin(true)}>
+              Back to Sign In
+            </button>
+          </form>
+        )}
+
+        {view === 'forgot-confirm' && (
+          <form onSubmit={handleForgotConfirm} className="auth-form">
+            <div className="info-banner">
+              <LockKeyhole size={17} className="lime-text shrink-0" />
+              <div>
+                <strong>6-Digit Password Reset Verification</strong>
+                <p className="muted" style={{ margin: '4px 0 0' }}>
+                  {notice || `Enter the 6-digit code sent to ${email} and choose your new password.`}
+                </p>
+              </div>
+            </div>
+            <label>
+              6-Digit Reset Code
+              <input
+                required
+                inputMode="numeric"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                value={resetCode}
+                onChange={(e) => setResetCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="Enter 6-digit reset code"
+              />
+            </label>
+            <DevOtpHelper email={email} kind="password_reset_otp" />
+            <label>
+              New Password
+              <input
+                type="password"
+                required
+                minLength={8}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="8+ chars, uppercase, lowercase, number & symbol"
+              />
+              {newPassword && !newPwPolicy.ok && <small className="error-msg">{newPwPolicy.reason}</small>}
+            </label>
+            <label>
+              Confirm New Password
+              <input
+                type="password"
+                required
+                minLength={8}
+                value={confirmNewPassword}
+                onChange={(e) => setConfirmNewPassword(e.target.value)}
+                placeholder="Re-enter new password"
+              />
+            </label>
+            {error && <p className="error-msg">{error}</p>}
+            <button className="primary wide" disabled={busy || resetCode.length !== 6 || !newPwPolicy.ok}>
+              {busy ? 'Updating Password...' : 'Verify Code & Change Password'}
+              <ArrowUpRight size={15} />
+            </button>
+            <button type="button" className="secondary wide" onClick={() => resetToLogin(true)}>
+              Back to Sign In
+            </button>
+          </form>
+        )}
+
+        {mode === 'student' && view === 'login' && (
           <div className="auth-foot">
             New Student or Faculty applicant?{' '}
             <Link to="/register">Verify Outlook (.in) &amp; Apply →</Link>

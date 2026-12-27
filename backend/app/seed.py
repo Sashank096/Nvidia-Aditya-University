@@ -1,22 +1,23 @@
-"""Seed local development sign-in accounts (or create a custom admin with --custom)."""
-import sys
+"""Seed local development sign-in accounts with the fixed Administrator account."""
+import os
 from datetime import datetime, timezone
-from getpass import getpass
 from .database import ensure_schema, SessionLocal
 from .models import User
 from .security import hash_password
 from .services.applications import create_application_for_user
 
+FIXED_ADMIN_EMAIL = "25b11aia75@adityauniversity.in"
+
 LOCAL_DEV_ACCOUNTS = [
     {
-        "full_name": "NVIDIA CoE Admin",
+        "full_name": "Aditya University CoE Admin",
         "institutional_id": "ADMIN",
-        "email": "admin@aditya.ac.in",
+        "email": FIXED_ADMIN_EMAIL,
         "phone": "9999999999",
         "department": "NVIDIA CoE",
         "role": "Admin",
-        "designation": "Centre Coordinator",
-        "password": "Admin@NvidiaCoE2026",
+        "designation": "Fixed Centre Administrator",
+        "password": os.getenv("LOCAL_ADMIN_PASSWORD", "LocalDevAdmin@2026"),
     },
     {
         "full_name": "Local Student Test",
@@ -47,35 +48,6 @@ LOCAL_DEV_ACCOUNTS = [
 ]
 
 
-def seed_custom_admin():
-    ensure_schema()
-    with SessionLocal() as db:
-        if db.query(User).filter_by(role="Admin", is_active=True).first():
-            raise SystemExit("An active administrator already exists.")
-        email = input("Admin email: ").strip().lower()
-        pw = getpass("Password (12+ characters): ")
-        if len(pw) < 12:
-            raise SystemExit("Password must be at least 12 characters.")
-        full_name = input("Full name: ").strip() or "NVIDIA CoE Admin"
-        db.add(
-            User(
-                full_name=full_name,
-                institutional_id="ADMIN",
-                email=email,
-                phone="-",
-                department="NVIDIA CoE",
-                role="Admin",
-                hashed_password=hash_password(pw),
-                is_active=True,
-                is_approved=True,
-                email_verified=True,
-                email_verified_at=datetime.now(timezone.utc),
-            )
-        )
-        db.commit()
-        print(f"Custom administrator created: {email}")
-
-
 def seed_local_accounts():
     ensure_schema()
     with SessionLocal() as db:
@@ -88,12 +60,22 @@ def seed_local_accounts():
                 .first()
             )
             if exists:
+                if acc["role"] == "Admin":
+                    exists.email = FIXED_ADMIN_EMAIL
+                    exists.role = "Admin"
+                    exists.is_active = True
+                    exists.is_approved = True
+                    exists.email_verified = True
+                    exists.email_verified_at = exists.email_verified_at or now
+                    if os.getenv("LOCAL_ADMIN_PASSWORD"):
+                        exists.hashed_password = hash_password(os.environ["LOCAL_ADMIN_PASSWORD"])
+                    db.commit()
+                    continue
                 if not exists.email_verified:
                     exists.email_verified = True
                     exists.email_verified_at = now
                     db.commit()
-                if exists.role != "Admin":
-                    create_application_for_user(db, exists, send_email=False)
+                create_application_for_user(db, exists, send_email=False)
                 continue
             data = {k: v for k, v in acc.items() if k != "password"}
             u = User(
@@ -117,8 +99,5 @@ def seed_local_accounts():
 
 
 if __name__ == "__main__":
-    if "--custom" in sys.argv:
-        seed_custom_admin()
-    else:
-        seed_local_accounts()
+    seed_local_accounts()
 

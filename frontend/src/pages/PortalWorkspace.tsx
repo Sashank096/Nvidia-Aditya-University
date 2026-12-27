@@ -8,6 +8,7 @@ import {
   Download,
   Film,
   FolderKanban,
+  KeyRound,
   LayoutDashboard,
   Link2,
   LogOut,
@@ -29,7 +30,14 @@ import Registrations from '../Registrations';
 import { PartnerLockup } from '../components/BrandLogos';
 import { MediaItem, MediaRenderer } from '../components/MediaPlayer';
 import ApplicationTracker from '../components/ApplicationTracker';
-import { getMyApplication, listApplicationsAdmin, reviewApplicationAdmin } from '../services/coeService';
+import {
+  changeAccountPassword,
+  getMyApplication,
+  listApplicationsAdmin,
+  reviewApplicationAdmin,
+  updateAccountProfile,
+  validatePasswordPolicy,
+} from '../services/coeService';
 import { fetchPortalBundle } from '../services/portalDataService';
 import type { AuthUser, ProgrammeApplication } from '../types/coe';
 
@@ -68,6 +76,7 @@ export default function PortalWorkspace({
         ['GPU Requests', Server],
         ['Announcements', Megaphone],
         ['Reports', Download],
+        ['Profile & Security', KeyRound],
       ]
     : [
         ['Application Status', ClipboardCheck],
@@ -78,7 +87,7 @@ export default function PortalWorkspace({
         ['GPU Requests', Server],
         ['Announcements', Megaphone],
         ['Notifications', Bell],
-        ['Profile', UserCircle],
+        ['Profile & Security', KeyRound],
       ];
 
   useEffect(() => {
@@ -236,7 +245,7 @@ export default function PortalWorkspace({
           {section === 'Notifications' && !admin && (
             <Notifications rows={data.extra || []} refresh={reload} />
           )}
-          {section === 'Profile' && !admin && (
+          {section === 'Profile & Security' && (
             <ProfilePanel user={user} setUser={setUser} />
           )}
           {section === 'Reports' && admin && <Reports />}
@@ -1264,54 +1273,157 @@ function ProfilePanel({
     technical_skills: user.technical_skills || '',
   });
   const [saved, setSaved] = useState('');
-  async function submit(e: FormEvent) {
+  const [profileErr, setProfileErr] = useState('');
+
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwSaved, setPwSaved] = useState('');
+  const [pwErr, setPwErr] = useState('');
+
+  const pwCheck = newPassword ? validatePasswordPolicy(newPassword) : { ok: true, reason: '' };
+
+  async function submitProfile(e: FormEvent) {
     e.preventDefault();
-    const res = await api.put('/users/me', f);
-    setUser(res.data);
-    setSaved('Profile updated');
+    setSaved('');
+    setProfileErr('');
+    try {
+      const updated = await updateAccountProfile(user, f);
+      setUser(updated);
+      setSaved('Profile updated');
+    } catch (err: any) {
+      setProfileErr(err?.response?.data?.detail || err?.message || 'Could not update profile');
+    }
   }
+
+  async function submitPasswordChange(e: FormEvent) {
+    e.preventDefault();
+    setPwSaved('');
+    setPwErr('');
+    if (!pwCheck.ok) {
+      setPwErr(pwCheck.reason);
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPwErr('New password and confirmation do not match.');
+      return;
+    }
+    setPwBusy(true);
+    try {
+      const res = await changeAccountPassword(currentPassword, newPassword);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setPwSaved(res?.message || 'Password updated successfully.');
+    } catch (err: any) {
+      setPwErr(err?.response?.data?.detail || err?.message || 'Could not change password');
+    } finally {
+      setPwBusy(false);
+    }
+  }
+
   return (
-    <form className="panel form-grid" onSubmit={submit} style={{ maxWidth: 760 }}>
-      <label>
-        Full Name
-        <input
-          value={f.full_name}
-          onChange={(e) => setF({ ...f, full_name: e.target.value })}
-        />
-      </label>
-      <label>
-        Phone
-        <input
-          value={f.phone}
-          onChange={(e) => setF({ ...f, phone: e.target.value })}
-        />
-      </label>
-      <label className="full">
-        Department
-        <input
-          value={f.department}
-          onChange={(e) => setF({ ...f, department: e.target.value })}
-        />
-      </label>
-      <label className="full">
-        Area of Interest
-        <input
-          value={f.area_of_interest}
-          onChange={(e) => setF({ ...f, area_of_interest: e.target.value })}
-        />
-      </label>
-      <label className="full">
-        Technical Skills
-        <input
-          value={f.technical_skills}
-          onChange={(e) => setF({ ...f, technical_skills: e.target.value })}
-        />
-      </label>
-      {saved && <p className="success full">{saved}</p>}
-      <div className="full">
-        <button className="primary">Save Profile</button>
-      </div>
-    </form>
+    <div style={{ display: 'grid', gap: 20, maxWidth: 760 }}>
+      <form className="panel form-grid" onSubmit={submitProfile}>
+        <div className="full" style={{ marginBottom: 4 }}>
+          <h3 style={{ margin: 0 }}>Account Profile</h3>
+          <small className="muted">
+            Signed in as <code>{user.email}</code> · Role: <strong>{user.role}</strong>
+            {user.role === 'Admin' ? ' (Fixed Administrator)' : ''}
+          </small>
+        </div>
+        <label>
+          Full Name
+          <input
+            value={f.full_name}
+            onChange={(e) => setF({ ...f, full_name: e.target.value })}
+          />
+        </label>
+        <label>
+          Phone
+          <input
+            value={f.phone}
+            onChange={(e) => setF({ ...f, phone: e.target.value })}
+          />
+        </label>
+        <label className="full">
+          Department
+          <input
+            value={f.department}
+            onChange={(e) => setF({ ...f, department: e.target.value })}
+          />
+        </label>
+        <label className="full">
+          Area of Interest
+          <input
+            value={f.area_of_interest}
+            onChange={(e) => setF({ ...f, area_of_interest: e.target.value })}
+          />
+        </label>
+        <label className="full">
+          Technical Skills
+          <input
+            value={f.technical_skills}
+            onChange={(e) => setF({ ...f, technical_skills: e.target.value })}
+          />
+        </label>
+        {saved && <p className="success full">{saved}</p>}
+        {profileErr && <p className="error-msg full">{profileErr}</p>}
+        <div className="full">
+          <button className="primary">Save Profile</button>
+        </div>
+      </form>
+
+      <form className="panel form-grid" onSubmit={submitPasswordChange}>
+        <div className="full" style={{ marginBottom: 4 }}>
+          <h3 style={{ margin: 0 }}>Change Password</h3>
+          <small className="muted">
+            Use at least 8 characters with uppercase, lowercase, number, and symbol (works across both AWS Cognito and local login).
+          </small>
+        </div>
+        <label className="full">
+          Current Password
+          <input
+            type="password"
+            required
+            value={currentPassword}
+            onChange={(e) => setCurrentPassword(e.target.value)}
+            placeholder="Enter current password"
+          />
+        </label>
+        <label>
+          New Password
+          <input
+            type="password"
+            required
+            minLength={8}
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            placeholder="Enter new password"
+          />
+          {newPassword && !pwCheck.ok && <small className="error-msg">{pwCheck.reason}</small>}
+        </label>
+        <label>
+          Confirm New Password
+          <input
+            type="password"
+            required
+            minLength={8}
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            placeholder="Confirm new password"
+          />
+        </label>
+        {pwSaved && <p className="success full">{pwSaved}</p>}
+        {pwErr && <p className="error-msg full">{pwErr}</p>}
+        <div className="full">
+          <button className="primary" disabled={pwBusy || !pwCheck.ok}>
+            {pwBusy ? 'Updating Password...' : 'Update Password'}
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }
 

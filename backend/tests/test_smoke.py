@@ -214,3 +214,39 @@ def test_outlook_in_otp_application_approval_and_media_flows():
     stream = c.get(f"/api/media/{mid}/stream", headers={"Range": "bytes=0-3"})
     assert stream.status_code == 206 and stream.content == b"0000"
     assert c.delete(f"/api/media/{mid}", headers=adm_hdr).status_code == 200
+
+    # Fixed Admin cannot be modified/deactivated via /users/{uid}/status
+    adm_users = [u for u in c.get("/api/users", headers=adm_hdr).json() if u["role"] == "Admin"]
+    assert len(adm_users) == 1
+    assert c.patch(f"/api/users/{adm_users[0]['id']}/status?active=false", headers=adm_hdr).status_code == 403
+
+    # Signed-in user (and Admin) password change + login verification
+    assert (
+        c.post(
+            "/api/auth/change-password",
+            headers=st_hdr,
+            json={"current_password": "Wrong@Password1", "new_password": "NewPass@2026"},
+        ).status_code
+        == 400
+    )
+    chg = c.post(
+        "/api/auth/change-password",
+        headers=st_hdr,
+        json={"current_password": "Passw0rd-long", "new_password": "NewPass@2026"},
+    )
+    assert chg.status_code == 200
+    assert c.post("/api/auth/login", json={"email": "25b11aia75@adityauniversity.in", "password": "Passw0rd-long"}).status_code == 401
+    assert c.post("/api/auth/login", json={"email": "25b11aia75@adityauniversity.in", "password": "NewPass@2026"}).status_code == 200
+
+    # Forgot / Reset Password via 6-digit OTP
+    fg = c.post("/api/auth/forgot-password", json={"email": "admin@x.com"})
+    assert fg.status_code == 200
+    outbox = c.get("/api/dev/outbox").json()
+    reset_mail = next(m for m in outbox if m["kind"] == "password_reset_otp" and m["to"] == "admin@x.com")
+    reset_code = reset_mail["meta"]["otp_code"]
+    rs = c.post(
+        "/api/auth/reset-password",
+        json={"email": "admin@x.com", "code": reset_code, "new_password": "AdityaReset@123"},
+    )
+    assert rs.status_code == 200
+    assert c.post("/api/auth/login", json={"email": "admin@x.com", "password": "AdityaReset@123"}).status_code == 200

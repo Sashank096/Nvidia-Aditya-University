@@ -94,30 +94,68 @@ def _wrap_html(title: str, preheader: str, content_html: str) -> str:
 </html>"""
 
 
-def send_verification_otp_email(to_email: str, full_name: str, code: str) -> dict[str, Any]:
-    subject = f"[NVIDIA CoE × Aditya University] Your 6-Digit Verification Code: {code}"
+def _send_otp_email(
+    to_email: str,
+    full_name: str,
+    code: str,
+    *,
+    kind: str,
+    subject: str,
+    heading: str,
+    preheader: str,
+    intro_text: str,
+    footer_note: str,
+) -> dict[str, Any]:
     text = (
         f"Hello {full_name},\n\n"
-        f"Your 6-digit verification code for the NVIDIA Centre of Excellence Programme Application is:\n\n"
+        f"{intro_text}\n\n"
         f"    {code}\n\n"
         f"This code expires in {settings.OTP_EXPIRE_MINUTES} minutes.\n"
-        f"Only institutional Outlook (.in) addresses are permitted.\n\n"
+        f"{footer_note}\n\n"
         f"NVIDIA CoE × Aditya University"
     )
     html = _wrap_html(
-        "Verify Your University Outlook Email",
-        "6-Digit AWS Amplify / Institutional Verification Password",
+        heading,
+        preheader,
         f"""
         <p>Hello <strong>{escape(full_name)}</strong>,</p>
-        <p>Use the 6-digit verification code below to verify your institutional Outlook email (<code>{escape(to_email)}</code>) and complete your NVIDIA CoE Programme entry application:</p>
+        <p>{escape(intro_text)} (<code>{escape(to_email)}</code>):</p>
         <div style="margin:22px 0;padding:18px;text-align:center;background:#0b1008;border:1px solid #76b900;border-radius:12px;">
           <div style="font-size:11px;letter-spacing:1.4px;color:#9eb095;text-transform:uppercase;">6-Digit Verification Code</div>
           <div style="font-size:34px;font-weight:800;letter-spacing:8px;color:#a3e635;margin-top:6px;">{escape(code)}</div>
         </div>
-        <p style="font-size:12px;color:#9eb095;">This code expires in {settings.OTP_EXPIRE_MINUTES} minutes. Once verified, you will receive your official Application ID and live tracking details.</p>
+        <p style="font-size:12px;color:#9eb095;">This code expires in {settings.OTP_EXPIRE_MINUTES} minutes. {escape(footer_note)}</p>
         """,
     )
-    return send_email(to_email, subject, html, text, kind="verification_otp", meta={"otp_code": code})
+    return send_email(to_email, subject, html, text, kind=kind, meta={"otp_code": code})
+
+
+def send_verification_otp_email(to_email: str, full_name: str, code: str) -> dict[str, Any]:
+    return _send_otp_email(
+        to_email,
+        full_name,
+        code,
+        kind="verification_otp",
+        subject=f"[NVIDIA CoE × Aditya University] Your 6-Digit Verification Code: {code}",
+        heading="Verify Your University Outlook Email",
+        preheader="6-Digit AWS Amplify / Institutional Verification Password",
+        intro_text="Use the 6-digit verification code below to verify your institutional Outlook (.in) email and complete your NVIDIA CoE Programme entry application",
+        footer_note="Once verified, you will receive your official Application ID and live tracking details.",
+    )
+
+
+def send_password_reset_otp_email(to_email: str, full_name: str, code: str) -> dict[str, Any]:
+    return _send_otp_email(
+        to_email,
+        full_name,
+        code,
+        kind="password_reset_otp",
+        subject=f"[NVIDIA CoE × Aditya University] Password Reset Code: {code}",
+        heading="Reset Your Portal Password",
+        preheader="6-Digit Security Code for Password Change / Reset",
+        intro_text="Use this 6-digit security code to verify your identity and set a new password for your NVIDIA CoE account",
+        footer_note="If you did not request a password reset, you can safely ignore this message.",
+    )
 
 
 def send_application_submitted_email(app_record: Any) -> dict[str, Any]:
