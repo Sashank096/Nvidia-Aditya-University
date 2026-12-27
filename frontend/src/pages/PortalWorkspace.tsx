@@ -1518,7 +1518,7 @@ function AdminApplicationsPanel({
           <div>
             <h3>Programme Entry Applications ({rows.length})</h3>
             <p className="muted">
-              Every verified Outlook (.in) student and faculty applicant enters this queue. Move applications through <b>On Process</b> or manually <b>Approve</b> to email their official programme registration proof.
+              Approved applications remain visible here for proof and records. Use <b>All Statuses</b> to see pending, approved, and rejected applications.
             </p>
           </div>
           <div className="head-actions">
@@ -1546,6 +1546,20 @@ function AdminApplicationsPanel({
         </div>
         {feedback && <p className="success-msg" style={{ marginTop: 10 }}>{feedback}</p>}
         {error && <p className="error-msg" style={{ marginTop: 10 }}>{error}</p>}
+      </div>
+
+      <div className="application-status-summary">
+        {['Received by Admin', 'Under Review', 'On Process', 'Approved', 'Rejected'].map((status) => (
+          <button
+            type="button"
+            key={status}
+            className={filterStatus === status ? 'status-summary-item active' : 'status-summary-item'}
+            onClick={() => setFilterStatus(status)}
+          >
+            <span>{status}</span>
+            <strong>{rows.filter((app) => app.status === status).length}</strong>
+          </button>
+        ))}
       </div>
 
       <div className="table-wrap">
@@ -1629,7 +1643,13 @@ function AdminApplicationsPanel({
             ))}
           </tbody>
         </table>
-        {!filtered.length && <div className="empty">No programme applications match this filter yet.</div>}
+        {!filtered.length && (
+          <div className="empty">
+            {filterStatus
+              ? `No applications are currently ${filterStatus}.`
+              : 'No programme applications have been submitted and verified yet.'}
+          </div>
+        )}
       </div>
 
       {selected && (
