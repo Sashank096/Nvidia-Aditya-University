@@ -1,13 +1,17 @@
 import {
   autoSignIn,
+  confirmResetPassword,
   confirmSignUp,
   fetchAuthSession,
   fetchUserAttributes,
   getCurrentUser,
   resendSignUpCode,
+  resetPassword,
   signIn,
   signOut,
   signUp,
+  updatePassword,
+  updateUserAttributes,
 } from 'aws-amplify/auth';
 import api from './api';
 import { getAmplifyDataClient, isAmplifyEnabled } from './amplifyClient';
@@ -127,7 +131,8 @@ async function buildAmplifyAuthUser(app?: ProgrammeApplication | null): Promise<
   ]);
   const groups = (session.tokens?.accessToken?.payload?.['cognito:groups'] as string[] | undefined) || [];
   const isAdmin = groups.includes('Admin');
-  const role = isAdmin ? 'Admin' : attrs['custom:role'] || 'Student';
+  const rawRole = attrs['custom:role'] || 'Student';
+  const role = isAdmin ? 'Admin' : rawRole === 'Admin' ? 'Student' : rawRole;
   const isApproved = isAdmin || app?.status === 'Approved';
 
   return {
@@ -204,6 +209,9 @@ export async function registerApplicant(payload: {
   technical_skills?: string;
   password: string;
 }) {
+  if (!['Student', 'Faculty', 'Research Scholar'].includes(payload.role.trim())) {
+    throw new Error('Administrator account is fixed. Register as Student, Faculty, or Research Scholar.');
+  }
   const email = payload.email.trim().toLowerCase();
   const check = validateOutlookInEmailClient(email);
   if (!check.ok) {
@@ -489,4 +497,103 @@ export async function fetchDevOutbox(): Promise<any[]> {
   } catch {
     return [];
   }
+}
+
+export function validatePasswordPolicy(password: string): { ok: boolean; reason: string } {
+  const pw = password || '';
+  if (
+    pw.length < 8 ||
+    !/[A-Z]/.test(pw) ||
+    !/[a-z]/.test(pw) ||
+    !/[0-9]/.test(pw) ||
+    !/[^A-Za-z0-9]/.test(pw)
+  ) {
+    return {
+      ok: false,
+      reason: 'Use at least 8 characters with uppercase, lowercase, number, and special character.',
+    };
+  }
+  return { ok: true, reason: '' };
+}
+
+export async function changeAccountPassword(currentPassword: string, newPassword: string) {
+  const check = validatePasswordPolicy(newPassword);
+  if (!check.ok) {
+    throw new Error(check.reason);
+  }
+  if (!isAmplifyEnabled()) {
+    const res = await api.post('/auth/change-password', {
+      current_password: currentPassword,
+      new_password: newPassword,
+    });
+    return res.data;
+  }
+  await updatePassword({ oldPassword: currentPassword, newPassword });
+  return { message: 'Password updated successfully.' };
+}
+
+export async function requestPasswordReset(email: string) {
+  const cleaned = email.trim().toLowerCase();
+  if (!isAmplifyEnabled()) {
+    const res = await api.post('/auth/forgot-password', { email: cleaned });
+    return res.data;
+  }
+  await resetPassword({ username: cleaned });
+  return { message: `A 6-digit password reset verification code was sent to ${cleaned}.` };
+}
+
+export async function confirmPasswordResetCode(email: string, code: string, newPassword: string) {
+  const check = validatePasswordPolicy(newPassword);
+  if (!check.ok) {
+    throw new Error(check.reason);
+  }
+  const cleaned = email.trim().toLowerCase();
+  const cleanedCode = code.trim();
+  if (!isAmplifyEnabled()) {
+    const res = await api.post('/auth/reset-password', {
+      email: cleaned,
+      code: cleanedCode,
+      new_password: newPassword,
+    });
+    return res.data;
+  }
+  await confirmResetPassword({
+    username: cleaned,
+    confirmationCode: cleanedCode,
+    newPassword,
+  });
+  return { message: 'Password reset successfully. Sign in with your new password.' };
+}
+
+export async function updateAccountProfile(
+  currentUser: AuthUser,
+  patch: {
+    full_name: string;
+    phone: string;
+    department: string;
+    area_of_interest?: string;
+    technical_skills?: string;
+  }
+): Promise<AuthUser> {
+  if (!isAmplifyEnabled()) {
+    const res = await api.put('/users/me', patch);
+    return res.data as AuthUser;
+  }
+  await updateUserAttributes({
+    userAttributes: {
+      name: patch.full_name.trim(),
+      'custom:phone': patch.phone.trim(),
+      'custom:department': patch.department.trim(),
+      ...(patch.area_of_interest !== undefined ? { 'custom:area_of_interest': patch.area_of_interest } : {}),
+      ...(patch.technical_skills !== undefined ? { 'custom:technical_skills': patch.technical_skills } : {}),
+    },
+  });
+  return {
+    ...currentUser,
+    full_name: patch.full_name.trim(),
+    phone: patch.phone.trim(),
+    department: patch.department.trim(),
+    area_of_interest: patch.area_of_interest,
+    technical_skills: patch.technical_skills,
+  };
 }

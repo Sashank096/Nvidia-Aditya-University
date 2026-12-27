@@ -38,6 +38,6 @@ This repository deploys cleanly as an **AWS Amplify Gen 2** full-stack applicati
    - `ALLOWED_OUTLOOK_IN_DOMAINS` = `adityauniversity.in`
    - `VERIFY_OUTLOOK_MX` = `true`
 5. Click **Save and deploy**.
-6. **Create the Admin User in Cognito**:
-   - In AWS Console → **Amazon Cognito** → select the deployed user pool → **Users** → **Create user** (e.g., `admin@aditya.ac.in`), mark email verified, and add the user to the **`Admin`** group.
-   - Admin can now sign in at `/login?mode=admin`, open **Applications**, move candidates to **On Process**, and manually **Approve** them to dispatch their official registration proof email.
+6. **Fixed Admin User in Cognito**:
+   - The Administrator account is fixed (`25b11aia75@adityauniversity.in`) in AWS Cognito User Pool and assigned to the **`Admin`** group; self-registration cannot create Admin accounts.
+   - Admin signs in at `/login?mode=admin`, opens **Applications** to move candidates to **On Process** or manually **Approve** them (sending their official registration proof email), and can update their password under **Profile & Security** or via **Forgot / Change Password** on `/login`.

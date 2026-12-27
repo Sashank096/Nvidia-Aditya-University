@@ -66,6 +66,10 @@ export const handler: Handler = async (event) => {
   }
 
   const args = event.arguments;
+  const applicantRole = args.role.trim();
+  if (!['Student', 'Faculty', 'Research Scholar'].includes(applicantRole)) {
+    throw new Error('Programme entry applications are limited to Student, Faculty, or Research Scholar roles.');
+  }
   const applicationId = await generateUniqueApplicationId(client);
   const programmeTrack = (args.programmeTrack || 'NVIDIA CoE DGX B200 Programme').trim();
 
@@ -77,7 +81,7 @@ export const handler: Handler = async (event) => {
     email,
     phone: args.phone.trim(),
     department: args.department.trim(),
-    role: args.role.trim(),
+    role: applicantRole,
     academicYear: args.academicYear || undefined,
     designation: args.designation || undefined,
     programmeTrack,

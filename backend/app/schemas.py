@@ -16,6 +16,15 @@ class ApplicationReviewIn(BaseModel):
     status:str
     remarks:Optional[str]=""
 class Login(BaseModel): email:EmailStr; password:str
+class ChangePasswordIn(BaseModel):
+    current_password:str=Field(min_length=1,max_length=128)
+    new_password:str=Field(min_length=8,max_length=128)
+class ForgotPasswordIn(BaseModel):
+    email:EmailStr
+class ResetPasswordIn(BaseModel):
+    email:EmailStr
+    code:str=Field(min_length=6,max_length=6)
+    new_password:str=Field(min_length=8,max_length=128)
 class ProfileUpdate(BaseModel):
     full_name:Optional[str]=None; phone:Optional[str]=None; department:Optional[str]=None
     area_of_interest:Optional[str]=None; technical_skills:Optional[str]=None
