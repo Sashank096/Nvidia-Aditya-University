@@ -32,7 +32,13 @@ BASE_DIR = Path(__file__).resolve().parents[2]
 def get_upload_dir() -> Path:
     p = Path(settings.UPLOAD_DIR)
     target = p if p.is_absolute() else (BASE_DIR / p)
-    target.mkdir(parents=True, exist_ok=True)
+    if os.environ.get("VERCEL"):
+        target = Path("/tmp/nvidia-coe-uploads")
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        target = Path("/tmp/nvidia-coe-uploads")
+        target.mkdir(parents=True, exist_ok=True)
     return target.resolve()
 
 VIDEO_EXTS = {".mp4", ".webm", ".mov", ".m4v"}

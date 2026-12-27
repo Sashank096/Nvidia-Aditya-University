@@ -1,4 +1,5 @@
 from pathlib import Path
+import os
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _ROOT_ENV = Path(__file__).resolve().parents[2] / ".env"
@@ -26,4 +27,6 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=(str(_ROOT_ENV), "../.env", ".env"), extra="ignore")
 
 settings = Settings()
+if os.environ.get("VERCEL") and settings.DATABASE_URL.startswith("sqlite"):
+    settings.DATABASE_URL = "sqlite:////tmp/nvidia_coe.db"
 
