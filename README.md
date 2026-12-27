@@ -14,7 +14,7 @@ Full-stack portal for the **NVIDIA Centre of Excellence (DGX B200) at Aditya Uni
   - Submit AI projects, apply for DGX B200 GPU compute, enroll in workshops, view notifications, and watch Centre videos
 - **Admin Command Console (`/login?mode=admin`, `/portal`)**:
   - **Media & Videos Studio**: Upload `.mp4` / `.webm` / `.mov` videos (up to 150 MB with HTTP byte-range streaming) and photos, or link external videos
-  - Bulk CSV/XLSX registration import, user activation/deactivation, project & GPU request approvals, activity & announcement publishing, and Excel/PDF report exports
+  - Bulk CSV/XLSX registration import, user activation/deactivation, project & GPU request approvals, activity & announcement publishing, and Excel/PDF report exports.
 
 ---
 
