@@ -2,7 +2,7 @@
 import os
 from datetime import datetime, timezone
 from .database import ensure_schema, SessionLocal
-from .models import User
+from .models import User, ProgrammeApplication
 from .security import hash_password
 from .services.applications import create_application_for_user
 
@@ -64,6 +64,16 @@ def seed_local_accounts():
     with SessionLocal() as db:
         created = []
         now = datetime.now(timezone.utc)
+        if os.environ.get("VERCEL"):
+            test_users = db.query(User).filter(
+                User.email.in_(["student@adityauniversity.in", "faculty@adityauniversity.in"])
+            ).all()
+            for test_user in test_users:
+                db.query(ProgrammeApplication).filter_by(user_id=test_user.id).delete(
+                    synchronize_session=False
+                )
+                db.delete(test_user)
+            db.commit()
         old_fixed_admin = db.query(User).filter(
             (User.email == "25b11aia75@adityauniversity.in") |
             (User.institutional_id == "ADMIN")
@@ -72,6 +82,8 @@ def seed_local_accounts():
             db.delete(old_fixed_admin)
             db.commit()
         for acc in LOCAL_DEV_ACCOUNTS:
+            if os.environ.get("VERCEL") and acc["role"] != "Admin":
+                continue
             exists = (
                 db.query(User)
                 .filter((User.email == acc["email"]) | (User.institutional_id == acc["institutional_id"]))

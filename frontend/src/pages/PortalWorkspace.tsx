@@ -1602,7 +1602,7 @@ function AdminApplicationsPanel({
                     <button
                       type="button"
                       className="secondary small"
-                      disabled={busyId === a.application_id}
+                      disabled={busyId === a.application_id || ['Approved', 'Rejected'].includes(a.status)}
                       onClick={() => updateStatus(a.application_id, 'On Process')}
                     >
                       On Process
@@ -1610,7 +1610,7 @@ function AdminApplicationsPanel({
                     <button
                       type="button"
                       className="primary small"
-                      disabled={busyId === a.application_id}
+                      disabled={busyId === a.application_id || ['Approved', 'Rejected'].includes(a.status)}
                       onClick={() => updateStatus(a.application_id, 'Approved')}
                     >
                       Approve
@@ -1618,7 +1618,7 @@ function AdminApplicationsPanel({
                     <button
                       type="button"
                       className="secondary small"
-                      disabled={busyId === a.application_id}
+                      disabled={busyId === a.application_id || ['Approved', 'Rejected'].includes(a.status)}
                       onClick={() => updateStatus(a.application_id, 'Rejected')}
                     >
                       Reject
