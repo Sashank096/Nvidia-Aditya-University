@@ -3,16 +3,21 @@ backend:
   phases:
     build:
       commands:
-        - npm ci
+        - nvm install 20 || true
+        - nvm use 20 || true
+        - node -v && npm -v
+        - npm install --no-audit --no-fund
         - npx ampx pipeline-deploy --branch $AWS_BRANCH --app-id $AWS_APP_ID --outputs-out-dir frontend/public
 frontend:
   phases:
     preBuild:
       commands:
-        - cd frontend && npm ci
+        - nvm install 20 || true
+        - nvm use 20 || true
+        - npm --prefix frontend ci --no-audit --no-fund
     build:
       commands:
-        - cd frontend && npm run build
+        - npm --prefix frontend run build
   artifacts:
     baseDirectory: frontend/dist
     files:
