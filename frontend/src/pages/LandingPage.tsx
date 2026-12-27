@@ -1,11 +1,13 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
   Cpu,
   ExternalLink,
-  FileText,
   Film,
+  FileText,
   Layers,
   Moon,
   Play,
@@ -18,7 +20,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { PartnerLockup } from '../components/BrandLogos';
-import { MediaItem, MediaRenderer, resolveMediaUrl } from '../components/MediaPlayer';
+import { getEmbedUrl, MediaItem, MediaRenderer, resolveMediaUrl } from '../components/MediaPlayer';
 import ApplicationTracker from '../components/ApplicationTracker';
 import { trackApplication } from '../services/coeService';
 import { fetchPublicShowcase } from '../services/portalDataService';
@@ -61,6 +63,51 @@ const FALLBACK_GALLERY: MediaItem[] = [
   { id: 107, title: 'Faculty & Research Team Collaboration', category: 'Campus Lab', url: '/media/lab-team.png', media_type: 'image', source_kind: 'external', description: 'Faculty mentors collaborating on accelerated AI projects.', is_published: true },
 ];
 
+function FeaturedVideoPreview({ item }: { item: MediaItem }) {
+  const [playing, setPlaying] = useState(false);
+  const embedUrl = getEmbedUrl(item.external_url || item.url);
+  const videoId = embedUrl?.match(/youtube\.com\/embed\/([^/?]+)/)?.[1];
+  const privacyEmbedUrl = videoId
+    ? `https://www.youtube-nocookie.com/embed/${videoId}`
+    : embedUrl;
+
+  if (!embedUrl) return <MediaRenderer item={item} autoPlay />;
+
+  return (
+    <div className="featured-video-preview">
+      {playing ? (
+        <iframe
+          src={`${privacyEmbedUrl}?autoplay=1&mute=1&playsinline=1&rel=0&vq=small&iv_load_policy=3&enablejsapi=1`}
+          title={item.title}
+          loading="eager"
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+          allowFullScreen
+        />
+      ) : (
+        <button
+          type="button"
+          className="featured-video-poster"
+          aria-label={`Play ${item.title}`}
+          onClick={() => setPlaying(true)}
+        >
+          {videoId && (
+            <img
+              src={`https://img.youtube.com/vi/${videoId}/maxresdefault.jpg`}
+              alt={item.title}
+              loading="eager"
+            />
+          )}
+          <span className="featured-video-tag">NVIDIA DGX B200 · FEATURED VIDEO</span>
+          <span className="featured-video-play">
+            <Play size={19} fill="currentColor" />
+            Play video
+          </span>
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function LandingPage({
   user,
   dark,
@@ -73,9 +120,9 @@ export default function LandingPage({
   onLogout: () => void;
 }) {
   const [showcase, setShowcase] = useState<ShowcasePayload | null>(null);
+  const photoRailRef = useRef<HTMLDivElement>(null);
   const [selectedDomain, setSelectedDomain] = useState<string>('All');
   const [projectSearch, setProjectSearch] = useState('');
-  const [mediaFilter, setMediaFilter] = useState<'all' | 'video' | 'image'>('all');
   const [activeMedia, setActiveMedia] = useState<MediaItem | null>(null);
   const [activeView, setActiveView] = useState<'exploded' | 'rear' | 'bays' | 'gold'>('exploded');
   const [refInput, setRefInput] = useState('');
@@ -140,6 +187,15 @@ export default function LandingPage({
     }
   }
 
+  function scrollPhotoRail(direction: -1 | 1) {
+    const rail = photoRailRef.current;
+    if (!rail) return;
+    rail.scrollBy({
+      left: direction * rail.clientWidth * 0.82,
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    });
+  }
+
   return (
     <div className="landing-root">
       {/* Top Marquee Strip */}
@@ -193,10 +249,10 @@ export default function LandingPage({
                 Admin
               </Link>
               <Link to="/login" className="pill-btn ghost">
-                Sign in
+                Existing Account Sign In
               </Link>
               <Link to="/register" className="pill-btn light">
-                Student Sign up <ArrowUpRight size={14} />
+                Request Access <ArrowUpRight size={14} />
               </Link>
             </>
           )}
@@ -243,16 +299,13 @@ export default function LandingPage({
             ) : (
               <>
                 <Link to="/register" className="pill-btn light lg">
-                  Student Sign up <ArrowUpRight size={16} />
+                  Request Access <ArrowUpRight size={16} />
                 </Link>
                 <Link to="/login" className="pill-btn ghost lg">
-                  Student / Admin Sign in
+                  Existing Account Sign In
                 </Link>
               </>
             )}
-            <a href="#gallery" className="pill-btn outline-lime lg">
-              <Play size={15} /> Watch Centre Videos ({videos.length})
-            </a>
           </div>
 
           {/* Exploded DGX B200 Spotlight Card */}
@@ -299,7 +352,7 @@ export default function LandingPage({
           <div className="live-telemetry-bar">
             <span>LIVE PORTAL TELEMETRY</span>
             <span>·</span>
-            <b>{494 + Math.max(0, showcase.stats.total_users - 1)}</b> Total Institutional + Portal Users
+            <b>{showcase.stats.total_users}</b> Approved Centre Users
             <span>·</span>
             <b>{showcase.stats.total_projects}</b> Live Portal Submissions
             <span>·</span>
@@ -609,7 +662,7 @@ export default function LandingPage({
                     className="primary small"
                     onClick={() => nav(user ? '/portal' : '/login')}
                   >
-                    {user ? 'Manage in Portal' : 'Sign in to Register'} <ArrowUpRight size={13} />
+                    {user ? 'Manage in Portal' : 'Request Access'} <ArrowUpRight size={13} />
                   </button>
                 </div>
               ))}
@@ -694,24 +747,26 @@ export default function LandingPage({
         <div className="section-split">
           <div>
             <div className="mono-index">06 / COMMUNITY &amp; PARTICIPATION</div>
-            <div className="mono-eyebrow">494 REGISTERED USERS · +20.8% COHORT GROWTH</div>
+            <div className="mono-eyebrow">
+              {showcase?.stats.total_users || 0} APPROVED USERS · LIVE REGISTRATION COUNT
+            </div>
             <h2 className="section-title">
               Research is a <span className="lime-text">team effort.</span>
             </h2>
           </div>
           <p className="section-lead">
-            Active cohort breakdown across Aditya University campuses (290 students, 204 faculty, and
-            research scholars across AI &amp; ML, CSE, ECE, IT, Data Science, and Pharmacy).
+            Live approved-member breakdown across Aditya University departments and research domains.
           </p>
         </div>
 
         <div className="four-col">
           {DEPARTMENT_COHORTS.map((c) => {
-            const pct = Math.max(8, Math.round((c.count / 187) * 100));
+            const liveCount = showcase?.departments.find((d) => d.name === c.name)?.count || 0;
+            const pct = Math.max(8, Math.round((liveCount / Math.max(1, showcase?.stats.total_users || 1)) * 100));
             return (
               <div key={c.name} className="glass-card dept-card">
                 <span className="dept-name">{c.name}</span>
-                <strong className="dept-count">{c.count}</strong>
+                <strong className="dept-count">{liveCount}</strong>
                 <small>{c.detail}</small>
                 <div className="dept-bar">
                   <div className="dept-bar-fill" style={{ width: `${pct}%` }} />
@@ -732,34 +787,27 @@ export default function LandingPage({
               Ideas grow <span className="lime-text">together.</span>
             </h2>
           </div>
-          <div className="gallery-filters">
-            <button
-              className={`pill-btn ${mediaFilter === 'all' ? 'light' : 'ghost'}`}
-              onClick={() => setMediaFilter('all')}
-            >
+          <nav className="gallery-filters" aria-label="Gallery sections">
+            <a className="pill-btn ghost" href="#gallery">
               All ({videos.length + photos.length})
-            </button>
-            <button
-              className={`pill-btn ${mediaFilter === 'video' ? 'light' : 'ghost'}`}
-              onClick={() => setMediaFilter('video')}
-            >
-              <Film size={14} /> Videos ({videos.length})
-            </button>
-            <button
-              className={`pill-btn ${mediaFilter === 'image' ? 'light' : 'ghost'}`}
-              onClick={() => setMediaFilter('image')}
-            >
+            </a>
+            {videos.length > 0 && (
+              <a className="pill-btn ghost" href="#gallery-videos">
+                <Film size={14} /> Videos ({videos.length})
+              </a>
+            )}
+            <a className="pill-btn ghost" href="#gallery-photos">
               <Layers size={14} /> Photos ({photos.length})
-            </button>
-          </div>
+            </a>
+          </nav>
         </div>
 
-        {mediaFilter !== 'image' && videos.length > 0 && (
-          <div className="video-showcase-grid">
+        {videos.length > 0 && (
+          <div id="gallery-videos" className={`video-showcase-grid ${videos.length === 1 ? 'featured-video-grid' : ''}`}>
             {videos.map((v) => (
               <div key={v.id} className="video-card">
                 <div className="video-frame">
-                  <MediaRenderer item={v} />
+                  {videos.length === 1 ? <FeaturedVideoPreview item={v} /> : <MediaRenderer item={v} />}
                 </div>
                 <div className="video-card-body">
                   <div className="card-row">
@@ -776,25 +824,51 @@ export default function LandingPage({
           </div>
         )}
 
-        {mediaFilter !== 'video' && (
-          <div className="photo-bento">
-            {photos.map((img, i) => (
-              <button
-                key={img.id}
-                type="button"
-                className={`photo-tile ${i === 0 ? 'tall' : ''}`}
-                onClick={() => setActiveMedia(img)}
-              >
-                <img src={resolveMediaUrl(img.url)} alt={img.title} loading="lazy" />
-                <div className="photo-overlay">
-                  <span>{img.category}</span>
-                  <strong>{img.title}</strong>
-                  <small>VIEW IMAGE ↗</small>
-                </div>
-              </button>
-            ))}
+        <div className="gallery-rail-controls">
+          <span className="gallery-rail-hint">Scroll sideways to explore</span>
+          <div className="gallery-rail-buttons">
+            <button
+              type="button"
+              className="gallery-scroll-btn"
+              aria-label="Scroll photos left"
+              onClick={() => scrollPhotoRail(-1)}
+            >
+              <ChevronLeft size={18} />
+            </button>
+            <button
+              type="button"
+              className="gallery-scroll-btn"
+              aria-label="Scroll photos right"
+              onClick={() => scrollPhotoRail(1)}
+            >
+              <ChevronRight size={18} />
+            </button>
           </div>
-        )}
+        </div>
+        <div
+          id="gallery-photos"
+          className="photo-bento cinematic-rail"
+          ref={photoRailRef}
+          role="region"
+          aria-label="Centre photo gallery"
+          tabIndex={0}
+        >
+          {photos.map((img, i) => (
+            <button
+              key={img.id}
+              type="button"
+              className={`photo-tile ${i === 0 ? 'tall' : ''}`}
+              onClick={() => setActiveMedia(img)}
+            >
+              <img src={resolveMediaUrl(img.url)} alt={img.title} loading="lazy" />
+              <div className="photo-overlay">
+                <span>{img.category}</span>
+                <strong>{img.title}</strong>
+                <small>VIEW IMAGE ↗</small>
+              </div>
+            </button>
+          ))}
+        </div>
       </section>
 
       {/* 08 / ACCESS & OPPORTUNITIES */}
@@ -852,17 +926,17 @@ export default function LandingPage({
 
             {accessTab === 'student' ? (
               <div className="access-card-body">
-                <h3>Ready to start with GPU compute?</h3>
+                <h3>Request GPU compute access</h3>
                 <p className="muted">
-                  Create your Student account to submit DGX B200 GPU requests, enroll in workshops,
+                  Request Centre access to submit DGX B200 GPU requests, enroll in workshops,
                   and share your AI project across the Centre directory.
                 </p>
                 <div className="access-btn-stack">
                   <Link to="/register" className="primary wide">
-                    Create Student Account <ArrowUpRight size={15} />
+                    Request Student / Faculty Access <ArrowUpRight size={15} />
                   </Link>
                   <Link to="/login" className="secondary wide">
-                    Already registered? Student Sign In
+                    Already approved? Sign In
                   </Link>
                 </div>
               </div>
@@ -878,7 +952,7 @@ export default function LandingPage({
                     Admin Console Login <ArrowUpRight size={15} />
                   </Link>
                   <Link to="/register" className="secondary wide">
-                    Faculty / Scholar Sign Up
+                    Request Faculty / Scholar Access
                   </Link>
                 </div>
               </div>
@@ -889,8 +963,35 @@ export default function LandingPage({
 
       {/* Clean Single-Line Footer */}
       <footer className="pub-footer-simple">
-        <span>© {new Date().getFullYear()} NVIDIA Centre of Excellence · Aditya University</span>
-        <span className="dev-credit">Developed by Sashank Reddy &amp; Manikanta Reddy</span>
+        <div className="footer-brand">
+          <PartnerLockup compact />
+        </div>
+        <div className="footer-address">
+          <strong>Aditya Nagar, ADB Road, Surampalem</strong>
+          <span>Kakinada District, Andhra Pradesh 533437</span>
+          <a href="tel:+919999776661">+91 9999 776661</a>
+          <a href="mailto:info@adityauniversity.in">info@adityauniversity.in</a>
+        </div>
+        <div className="footer-credits">
+          <span className="mono-tag">DEVELOPED BY</span>
+          <div className="developer-grid">
+            <div className="developer-card">
+              <strong>S.N.V. Sashank Reddy</strong>
+              <div className="developer-links">
+                <a href="https://www.linkedin.com/in/sashankreddysathi/" target="_blank" rel="noreferrer">LinkedIn</a>
+                <a href="https://github.com/Sashank096" target="_blank" rel="noreferrer">GitHub</a>
+              </div>
+            </div>
+            <div className="developer-card">
+              <strong>M.V. Manikanta Reddy</strong>
+              <div className="developer-links">
+                <a href="https://www.linkedin.com/in/manikanta-reddy-mv-7a130a375/" target="_blank" rel="noreferrer">LinkedIn</a>
+                <a href="https://github.com/MVManikantaReddy" target="_blank" rel="noreferrer">GitHub</a>
+              </div>
+            </div>
+          </div>
+        </div>
+        <span className="footer-copyright">© {new Date().getFullYear()} NVIDIA Centre of Excellence · Aditya University</span>
       </footer>
 
       {/* Lightbox Modal */}

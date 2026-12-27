@@ -70,15 +70,18 @@ def _build_ref_steps(kind: str, status: str, created_at, remarks: str):
 
 @router.get("/public/showcase")
 def public_showcase(db:Session=Depends(get_db)):
-    total_users = db.query(User).filter(User.is_active==True).count()
+    approved_users = db.query(User).filter(User.is_active==True, User.is_approved==True).count()
     projects_q = db.query(Project).order_by(Project.id.desc()).all()
     acts_q = db.query(Activity).filter(Activity.status=="Published").order_by(Activity.id.desc()).all()
     anns_q = db.query(Announcement).filter(Announcement.is_published==True, Announcement.target_role=="All").order_by(Announcement.id.desc()).limit(10).all()
     media_q = db.query(MediaItem).filter(MediaItem.is_published==True).order_by(MediaItem.id.desc()).all()
-    depts = db.query(User.department, func.count(User.id)).filter(User.is_active==True).group_by(User.department).all()
+    depts = db.query(User.department, func.count(User.id)).filter(
+        User.is_active==True,
+        User.is_approved==True,
+    ).group_by(User.department).all()
     return {
         "stats":{
-            "total_users":total_users,
+            "total_users":approved_users,
             "total_projects":len(projects_q),
             "total_activities":len(acts_q),
             "total_videos":sum(1 for m in media_q if m.media_type=="video"),
@@ -180,10 +183,24 @@ def register(data:Register, db:Session=Depends(get_db)):
         hashed_password=hash_password(data.password),
         is_active=True,
         is_approved=not settings.REGISTRATION_APPROVAL_REQUIRED,
-        email_verified=False,
+        email_verified=bool(data.verified_by_supabase),
+        email_verified_at=datetime.now(timezone.utc) if data.verified_by_supabase else None,
     )
-    otp = _issue_verification_otp(u)
     db.add(u); db.commit(); db.refresh(u)
+
+    if data.verified_by_supabase:
+        app_rec, _, mail_res = create_application_for_user(db, u, send_email=True)
+        return {
+            "verification_required": False,
+            "email": u.email,
+            "message": "Your Outlook email is verified. Your application has been received and is under manual Administrator review.",
+            "email_delivery": mail_res,
+            "user": user_out(u),
+            "application": app_out(app_rec),
+        }
+
+    otp = _issue_verification_otp(u)
+    db.commit()
     mail_res = send_verification_otp_email(u.email, u.full_name, otp)
     return {
         "verification_required": True,

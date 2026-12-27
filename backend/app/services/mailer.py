@@ -73,12 +73,25 @@ def send_email(to_email: str, subject: str, html_body: str, text_body: str, kind
 
 
 def _wrap_html(title: str, preheader: str, content_html: str) -> str:
+    public_base = settings.APP_PUBLIC_URL.rstrip("/")
+    nvidia_logo = f"{public_base}/media/nvidia-logo.svg"
+    aditya_logo = f"{public_base}/media/aditya-logo.svg"
     return f"""<!DOCTYPE html>
 <html>
 <body style="margin:0;padding:24px;background:#0b0f0a;font-family:'Segoe UI',Arial,sans-serif;color:#f3f7ef;">
   <div style="max-width:620px;margin:0 auto;background:#121810;border:1px solid rgba(163,230,53,0.28);border-radius:14px;overflow:hidden;">
     <div style="padding:20px 26px;background:linear-gradient(135deg,#13210a,#0c100a);border-bottom:1px solid rgba(163,230,53,0.2);">
-      <div style="font-size:11px;letter-spacing:1.6px;color:#a3e635;font-weight:700;text-transform:uppercase;">NVIDIA CENTRE OF EXCELLENCE × ADITYA UNIVERSITY</div>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+        <tr>
+          <td style="width:46%;vertical-align:middle;">
+            <img src="{escape(nvidia_logo)}" alt="NVIDIA" width="150" style="display:block;width:150px;max-width:100%;height:auto;" />
+          </td>
+          <td style="width:54%;vertical-align:middle;text-align:right;">
+            <img src="{escape(aditya_logo)}" alt="Aditya University" width="150" style="display:inline-block;width:150px;max-width:100%;height:auto;" />
+          </td>
+        </tr>
+      </table>
+      <div style="margin-top:14px;font-size:11px;letter-spacing:1.6px;color:#a3e635;font-weight:700;text-transform:uppercase;">NVIDIA CENTRE OF EXCELLENCE × ADITYA UNIVERSITY</div>
       <h2 style="margin:8px 0 0;font-size:20px;color:#ffffff;">{escape(title)}</h2>
       <p style="margin:4px 0 0;font-size:12px;color:#9eb095;">{escape(preheader)}</p>
     </div>
@@ -163,7 +176,8 @@ def send_application_submitted_email(app_record: Any) -> dict[str, Any]:
     subject = f"[NVIDIA CoE × Aditya University] Application Completed & Tracked — {app_record.application_id}"
     text = (
         f"Hello {app_record.full_name},\n\n"
-        f"You have successfully completed your NVIDIA Centre of Excellence Programme application and verified your Outlook (.in) email.\n\n"
+        f"Welcome to the NVIDIA Centre of Excellence × Aditya University application process.\n\n"
+        f"Your application has been successfully submitted and your Outlook (.in) email has been verified.\n\n"
         f"Application ID: {app_record.application_id}\n"
         f"Applicant ID / Roll No: {app_record.institutional_id}\n"
         f"Role: {app_record.role} | Department: {app_record.department}\n"
@@ -176,6 +190,9 @@ def send_application_submitted_email(app_record: Any) -> dict[str, Any]:
         "Application Successfully Completed",
         f"Application ID: {app_record.application_id}",
         f"""
+        <div style="text-align:center;padding:4px 0 16px;">
+          <div style="font-size:28px;font-weight:700;color:#ffffff;">Welcome!</div>
+        </div>
         <p>Hello <strong>{escape(app_record.full_name)}</strong>,</p>
         <p>Your institutional Outlook email has been verified and your <strong>NVIDIA Centre of Excellence Programme application</strong> has been successfully completed.</p>
         <div style="margin:18px 0;padding:16px;background:#0b1008;border:1px solid rgba(163,230,53,0.35);border-radius:10px;">
@@ -206,10 +223,10 @@ def send_application_status_email(app_record: Any, remarks: str = "") -> dict[st
     is_rejected = app_record.status == "Rejected"
 
     if is_approved:
-        subject = f"[NVIDIA CoE × Aditya University] Programme Registration Approved — {app_record.application_id}"
+        subject = f"[NVIDIA CoE × Aditya University] Congratulations! You are officially in — {app_record.application_id}"
         text = (
             f"Congratulations {app_record.full_name}!\n\n"
-            f"Your NVIDIA Centre of Excellence Programme application ({app_record.application_id}) has been manually APPROVED by the Administrator.\n\n"
+            f"You are officially in the NVIDIA Centre of Excellence Programme. Your application ({app_record.application_id}) has been manually APPROVED by the Administrator.\n\n"
             f"OFFICIAL PROOF OF PROGRAMME REGISTRATION:\n"
             f"- Application ID: {app_record.application_id}\n"
             f"- Applicant Name: {app_record.full_name}\n"
@@ -223,11 +240,11 @@ def send_application_status_email(app_record: Any, remarks: str = "") -> dict[st
             f"Track & view proof anytime: {track_url}\n"
         )
         html = _wrap_html(
-            "Programme Registration Approved",
-            f"Official Proof of Programme Registration · {app_record.application_id}",
+            "Congratulations — You Are Officially In",
+            f"Official NVIDIA CoE Programme Registration · {app_record.application_id}",
             f"""
             <p>Congratulations <strong>{escape(app_record.full_name)}</strong>,</p>
-            <p>Your application has been <strong>manually reviewed and approved</strong> by the NVIDIA Centre of Excellence Administrator.</p>
+            <p>You are <strong>officially in the NVIDIA Centre of Excellence Programme</strong>. Your application has been manually reviewed and approved by the Administrator.</p>
             <div style="margin:18px 0;padding:18px;background:#0b1307;border:2px solid #76b900;border-radius:12px;">
               <div style="font-size:11px;letter-spacing:1.5px;color:#a3e635;font-weight:700;text-transform:uppercase;">Official Proof of Programme Registration</div>
               <div style="margin-top:10px;"><strong>Application ID:</strong> <span style="color:#a3e635;font-family:monospace;font-size:16px;">{escape(app_record.application_id)}</span></div>
