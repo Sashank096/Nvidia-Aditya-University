@@ -7,6 +7,7 @@ class Register(BaseModel):
     programme_track:Optional[str]="NVIDIA CoE DGX B200 Programme"
     area_of_interest:Optional[str]=None; technical_skills:Optional[str]=None
     password:str=Field(min_length=8)
+    verified_by_supabase:bool=False
 class VerifyEmailIn(BaseModel):
     email:EmailStr
     code:str=Field(min_length=6,max_length=6)
