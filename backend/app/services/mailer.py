@@ -79,27 +79,27 @@ def _wrap_html(title: str, preheader: str, content_html: str) -> str:
     aditya_logo = f"{public_base}/media/aditya-logo.svg"
     return f"""<!DOCTYPE html>
 <html>
-<body style="margin:0;padding:24px;background:#0b0f0a;font-family:'Segoe UI',Arial,sans-serif;color:#f3f7ef;">
-  <div style="max-width:620px;margin:0 auto;background:#121810;border:1px solid rgba(163,230,53,0.28);border-radius:14px;overflow:hidden;">
-    <div style="padding:20px 26px;background:linear-gradient(135deg,#13210a,#0c100a);border-bottom:1px solid rgba(163,230,53,0.2);">
+<body style="margin:0;padding:24px;background:#eef2ed;font-family:'Segoe UI',Arial,sans-serif;color:#1a2117;">
+  <div style="max-width:620px;margin:0 auto;background:#ffffff;border:1px solid #dfe7dc;border-radius:16px;overflow:hidden;">
+    <div style="padding:26px 34px 20px;background:#ffffff;border-bottom:1px solid #edf1eb;">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
         <tr>
-          <td style="width:46%;vertical-align:middle;">
-            <img src="{escape(nvidia_logo)}" alt="NVIDIA" width="150" style="display:block;width:150px;max-width:100%;height:auto;" />
+          <td style="width:50%;vertical-align:middle;">
+            <img src="{escape(nvidia_logo)}" alt="NVIDIA" width="172" style="display:block;width:172px;max-width:100%;height:auto;" />
           </td>
-          <td style="width:54%;vertical-align:middle;text-align:right;">
-            <img src="{escape(aditya_logo)}" alt="Aditya University" width="150" style="display:inline-block;width:150px;max-width:100%;height:auto;" />
+          <td style="width:50%;vertical-align:middle;text-align:right;">
+            <img src="{escape(aditya_logo)}" alt="Aditya University" width="158" style="display:inline-block;width:158px;max-width:100%;height:auto;" />
           </td>
         </tr>
       </table>
-      <div style="margin-top:14px;font-size:11px;letter-spacing:1.6px;color:#a3e635;font-weight:700;text-transform:uppercase;">NVIDIA CENTRE OF EXCELLENCE × ADITYA UNIVERSITY</div>
-      <h2 style="margin:8px 0 0;font-size:20px;color:#ffffff;">{escape(title)}</h2>
-      <p style="margin:4px 0 0;font-size:12px;color:#9eb095;">{escape(preheader)}</p>
+      <div style="margin-top:16px;font-size:11px;letter-spacing:1.6px;color:#76b900;font-weight:800;text-transform:uppercase;">NVIDIA CENTRE OF EXCELLENCE × ADITYA UNIVERSITY</div>
     </div>
-    <div style="padding:24px 26px;line-height:1.6;font-size:14px;color:#e6eee1;">
+    <div style="padding:30px 34px;line-height:1.65;font-size:15px;color:#25301f;">
+      <h1 style="margin:0 0 18px;font-size:30px;line-height:1.18;color:#111810;">{escape(title)}</h1>
+      <p style="margin:0 0 20px;color:#6a7564;">{escape(preheader)}</p>
       {content_html}
     </div>
-    <div style="padding:14px 26px;background:#0c100a;border-top:1px solid rgba(163,230,53,0.12);font-size:11px;color:#8c9984;">
+    <div style="padding:16px 34px;background:#f7faf6;border-top:1px solid #edf1eb;font-size:11px;color:#7a8673;">
       Aditya University · Surampalem Campus · NVIDIA DGX B200 Centre of Excellence<br/>
       Automated institutional notification — do not reply directly unless instructed by your coordinator.
     </div>
@@ -191,9 +191,6 @@ def send_application_submitted_email(app_record: Any) -> dict[str, Any]:
         "Application Successfully Completed",
         f"Application ID: {app_record.application_id}",
         f"""
-        <div style="text-align:center;padding:4px 0 16px;">
-          <div style="font-size:28px;font-weight:700;color:#ffffff;">Welcome!</div>
-        </div>
         <p>Hello <strong>{escape(app_record.full_name)}</strong>,</p>
         <p>Your institutional Outlook email has been verified and your <strong>NVIDIA Centre of Excellence Programme application</strong> has been successfully completed.</p>
         <div style="margin:18px 0;padding:16px;background:#0b1008;border:1px solid rgba(163,230,53,0.35);border-radius:10px;">
@@ -241,23 +238,24 @@ def send_application_status_email(app_record: Any, remarks: str = "") -> dict[st
             f"Track & view proof anytime: {track_url}\n"
         )
         html = _wrap_html(
-            "Congratulations — You Are Officially In",
-            f"Official NVIDIA CoE Programme Registration · {app_record.application_id}",
+            "Welcome!",
+            f"NVIDIA CoE Programme Approval · Application {app_record.application_id}",
             f"""
             <p>Congratulations <strong>{escape(app_record.full_name)}</strong>,</p>
-            <p>You are <strong>officially in the NVIDIA Centre of Excellence Programme</strong>. Your application has been manually reviewed and approved by the Administrator.</p>
-            <div style="margin:18px 0;padding:18px;background:#0b1307;border:2px solid #76b900;border-radius:12px;">
-              <div style="font-size:11px;letter-spacing:1.5px;color:#a3e635;font-weight:700;text-transform:uppercase;">Official Proof of Programme Registration</div>
-              <div style="margin-top:10px;"><strong>Application ID:</strong> <span style="color:#a3e635;font-family:monospace;font-size:16px;">{escape(app_record.application_id)}</span></div>
-              <div><strong>Applicant:</strong> {escape(app_record.full_name)} ({escape(app_record.institutional_id)})</div>
+            <p>You are officially welcomed to the <strong>NVIDIA Centre of Excellence × Aditya University Programme</strong>. Your application has been manually reviewed and approved.</p>
+            <div style="margin:22px 0;padding:20px;background:#f7faf6;border:1px solid #dce8d4;border-radius:12px;">
+              <div style="font-size:11px;letter-spacing:1.5px;color:#76b900;font-weight:800;text-transform:uppercase;">Official Programme Registration</div>
+              <div style="margin-top:12px;"><strong>Application ID:</strong> <span style="color:#76b900;font-family:monospace;font-size:16px;">{escape(app_record.application_id)}</span></div>
+              <div><strong>Applicant:</strong> {escape(app_record.full_name)}</div>
+              <div><strong>Roll No / Faculty ID:</strong> {escape(app_record.institutional_id)}</div>
               <div><strong>Outlook Email:</strong> {escape(app_record.email)}</div>
               <div><strong>Department &amp; Role:</strong> {escape(app_record.department)} · {escape(app_record.role)}</div>
               <div><strong>Programme Track:</strong> {escape(app_record.programme_track or 'NVIDIA CoE DGX B200 Programme')}</div>
               <div><strong>Approved On:</strong> {escape(_format_dt(app_record.reviewed_at))}</div>
               <div><strong>Coordinator Remarks:</strong> {escape(remarks or 'Approved for NVIDIA CoE Programme entry.')}</div>
             </div>
-            <p><strong>Keep this email as your official proof of registration</strong> for entry into the NVIDIA CoE × Aditya University programme.</p>
-            <p style="margin:18px 0;"><a href="{escape(track_url)}" style="display:inline-block;padding:11px 18px;background:#76b900;color:#0b1006;text-decoration:none;font-weight:700;border-radius:8px;">View Approved Registration &amp; Tracking</a></p>
+            <p><strong>Keep this email as your official programme registration proof.</strong></p>
+            <p style="margin:22px 0;"><a href="{escape(track_url)}" style="display:inline-block;padding:12px 20px;background:#76b900;color:#101700;text-decoration:none;font-weight:800;border-radius:8px;">View Registration &amp; Tracking</a></p>
             """,
         )
     else:
