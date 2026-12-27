@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import api from './services/api';
 import LandingPage from './pages/LandingPage';
 import { AuthUser, LoginPage, RegisterPage } from './pages/AuthPages';
 import PortalWorkspace from './pages/PortalWorkspace';
+import TrackPage from './pages/TrackPage';
+import { initAmplifyIfPresent } from './services/amplifyClient';
+import { getCurrentSessionUser, logoutSession } from './services/coeService';
 
 export default function App() {
   const [dark, setDark] = useState(() => localStorage.getItem('coe_theme') !== 'light');
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [checking, setChecking] = useState(() => Boolean(localStorage.getItem('coe_token')));
+  const [checking, setChecking] = useState(true);
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
@@ -16,23 +18,22 @@ export default function App() {
   }, [dark]);
 
   useEffect(() => {
-    const t = localStorage.getItem('coe_token');
-    if (!t) {
-      setChecking(false);
-      return;
-    }
-    api
-      .get('/auth/me')
-      .then((r) => setUser(r.data))
-      .catch(() => {
-        localStorage.removeItem('coe_token');
-        setUser(null);
-      })
-      .finally(() => setChecking(false));
+    let mounted = true;
+    (async () => {
+      await initAmplifyIfPresent();
+      const sessionUser = await getCurrentSessionUser();
+      if (mounted) {
+        setUser(sessionUser);
+        setChecking(false);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
   }, []);
 
-  const logout = () => {
-    localStorage.removeItem('coe_token');
+  const logout = async () => {
+    await logoutSession();
     setUser(null);
   };
 
@@ -59,6 +60,7 @@ export default function App() {
             />
           }
         />
+        <Route path="/track" element={<TrackPage />} />
         <Route
           path="/login"
           element={user ? <Navigate to="/portal" replace /> : <LoginPage onAuth={setUser} />}
@@ -88,3 +90,4 @@ export default function App() {
     </BrowserRouter>
   );
 }
+

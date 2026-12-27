@@ -1,9 +1,11 @@
 """Seed local development sign-in accounts (or create a custom admin with --custom)."""
 import sys
+from datetime import datetime, timezone
 from getpass import getpass
-from .database import Base, engine, SessionLocal
+from .database import ensure_schema, SessionLocal
 from .models import User
 from .security import hash_password
+from .services.applications import create_application_for_user
 
 LOCAL_DEV_ACCOUNTS = [
     {
@@ -24,6 +26,7 @@ LOCAL_DEV_ACCOUNTS = [
         "department": "AI & ML",
         "role": "Student",
         "academic_year": "3rd Year",
+        "programme_track": "NVIDIA CoE DGX B200 Programme",
         "area_of_interest": "Generative AI, Large Language Models",
         "technical_skills": "Python, PyTorch, CUDA",
         "password": "Student@NvidiaCoE2026",
@@ -36,6 +39,7 @@ LOCAL_DEV_ACCOUNTS = [
         "department": "AI & ML",
         "role": "Faculty",
         "designation": "Faculty Mentor",
+        "programme_track": "Faculty Research & AI Enterprise Cohort",
         "area_of_interest": "Deep Learning, Computer Vision",
         "technical_skills": "PyTorch, TensorRT, Distributed Training",
         "password": "Faculty@NvidiaCoE2026",
@@ -44,7 +48,7 @@ LOCAL_DEV_ACCOUNTS = [
 
 
 def seed_custom_admin():
-    Base.metadata.create_all(bind=engine)
+    ensure_schema()
     with SessionLocal() as db:
         if db.query(User).filter_by(role="Admin", is_active=True).first():
             raise SystemExit("An active administrator already exists.")
@@ -64,6 +68,8 @@ def seed_custom_admin():
                 hashed_password=hash_password(pw),
                 is_active=True,
                 is_approved=True,
+                email_verified=True,
+                email_verified_at=datetime.now(timezone.utc),
             )
         )
         db.commit()
@@ -71,9 +77,10 @@ def seed_custom_admin():
 
 
 def seed_local_accounts():
-    Base.metadata.create_all(bind=engine)
+    ensure_schema()
     with SessionLocal() as db:
         created = []
+        now = datetime.now(timezone.utc)
         for acc in LOCAL_DEV_ACCOUNTS:
             exists = (
                 db.query(User)
@@ -81,18 +88,28 @@ def seed_local_accounts():
                 .first()
             )
             if exists:
+                if not exists.email_verified:
+                    exists.email_verified = True
+                    exists.email_verified_at = now
+                    db.commit()
+                if exists.role != "Admin":
+                    create_application_for_user(db, exists, send_email=False)
                 continue
             data = {k: v for k, v in acc.items() if k != "password"}
-            db.add(
-                User(
-                    **data,
-                    hashed_password=hash_password(acc["password"]),
-                    is_active=True,
-                    is_approved=True,
-                )
+            u = User(
+                **data,
+                hashed_password=hash_password(acc["password"]),
+                is_active=True,
+                is_approved=True,
+                email_verified=True,
+                email_verified_at=now,
             )
+            db.add(u)
+            db.commit()
+            db.refresh(u)
+            if u.role != "Admin":
+                create_application_for_user(db, u, send_email=False)
             created.append(f"{acc['role']}: {acc['email']}")
-        db.commit()
         if created:
             print("Seeded local accounts -> " + ", ".join(created))
         else:
@@ -104,3 +121,4 @@ if __name__ == "__main__":
         seed_custom_admin()
     else:
         seed_local_accounts()
+

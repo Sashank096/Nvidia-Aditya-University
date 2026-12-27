@@ -5,16 +5,19 @@ Full-stack portal for the **NVIDIA Centre of Excellence (DGX B200) at Aditya Uni
 ---
 
 ## Features
-- **Public Institutional Showcase (`/`)**:
+- **Public Institutional Showcase (`/`, `/track`)**:
   - Official **NVIDIA × Aditya University** co-branding with dark-first UI and light mode support
   - **NVIDIA DGX B200** multi-view hardware switcher, allocation breakdown, Aura (`aura.adityauniversity.in`) overview, and downloadable datasheets (`frontend/public/docs/`)
-  - Research domain filter, project directory, workshop timeline, 2027 roadmap, department participation cohorts, application reference tracker (`GPU-1`, `PRJ-1`), and interactive video/photo gallery
-- **Student / Faculty Portal (`/register`, `/login`, `/portal`)**:
-  - Self-registration with institutional email and roll number
-  - Submit AI projects, apply for DGX B200 GPU compute, enroll in workshops, view notifications, and watch Centre videos
+  - Research domain filter, project directory, workshop timeline, 2027 roadmap, department participation cohorts, meaningful 4-step application tracker (`APP-2026-0001`, Outlook `.in` email, `GPU-1`, `PRJ-1`), and interactive video/photo gallery
+- **Student / Faculty Programme Entry (`/register`, `/login`, `/portal`)**:
+  - Strict **institutional Outlook (`.in`)** enforcement (e.g., `25b11aia75@adityauniversity.in`; Gmail and consumer webmail blocked) with **6-digit verification code**
+  - Automatic `APP-YYYY-NNNN` confirmation email upon verification, manual Admin approval workflow, and official **Proof of Programme Registration** email upon approval
 - **Admin Command Console (`/login?mode=admin`, `/portal`)**:
+  - **Programme Applications Queue**: Manually review verified Student & Faculty applications, mark **On Process**, or **Approve / Reject** with automatic email proof dispatch
   - **Media & Videos Studio**: Upload `.mp4` / `.webm` / `.mov` videos (up to 150 MB with HTTP byte-range streaming) and photos, or link external videos
-  - Bulk CSV/XLSX registration import, user activation/deactivation, project & GPU request approvals, activity & announcement publishing, and Excel/PDF report exports.
+  - Bulk CSV/XLSX registration import, user activation/deactivation, project & GPU request approvals, activity & announcement publishing, and Excel/PDF report exports
+- **AWS Amplify Gen 2 Cloud Ready (`amplify/`, `amplify.yml`)**:
+  - Configured for **AWS Amplify Free Tier** (`nvidia-aditya-university`) using Cognito (`preSignUp` + `customMessage` 6-digit OTP), AppSync + DynamoDB, Lambda + Outlook SMTP/SES, and S3 storage (see [`docs/AMPLIFY_DEPLOYMENT.md`](docs/AMPLIFY_DEPLOYMENT.md)).
 
 ---
 

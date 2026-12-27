@@ -8,9 +8,22 @@ class Settings(BaseSettings):
     SECRET_KEY: str = "development-only-local-secret-key-please-override-32chars"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 480
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
-    REGISTRATION_APPROVAL_REQUIRED: bool = False
+    REGISTRATION_APPROVAL_REQUIRED: bool = True
     PUBLIC_REGISTRATION_URL: str = "http://localhost:5173/register"
+    APP_PUBLIC_URL: str = "http://localhost:5173"
     UPLOAD_DIR: str = "uploads"
+    APP_ENV: str = "development"
+    ENFORCE_OUTLOOK_IN_EMAIL: bool = True
+    ALLOWED_OUTLOOK_IN_DOMAINS: str = "adityauniversity.in"
+    VERIFY_OUTLOOK_MX: bool = True
+    OTP_EXPIRE_MINUTES: int = 10
+    MAIL_PROVIDER: str = "outlook_smtp"
+    SMTP_HOST: str = "smtp.office365.com"
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM: str = ""
     model_config = SettingsConfigDict(env_file=(str(_ROOT_ENV), "../.env", ".env"), extra="ignore")
 
 settings = Settings()
+

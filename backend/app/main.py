@@ -4,12 +4,12 @@ from fastapi.responses import StreamingResponse
 from io import BytesIO
 import qrcode
 from .config import settings
-from .database import Base,engine,SessionLocal
+from .database import ensure_schema, SessionLocal
 from .models import MediaItem
 from .routers.api import router, get_upload_dir
 if len(settings.SECRET_KEY)<32 or "change" in settings.SECRET_KEY.lower(): raise RuntimeError("Set a random SECRET_KEY (32+ characters) in .env")
 from .routers.registrations import router as reg
-Base.metadata.create_all(bind=engine)
+ensure_schema()
 get_upload_dir()
 
 def _seed_initial_media():

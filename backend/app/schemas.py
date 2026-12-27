@@ -4,12 +4,22 @@ class Register(BaseModel):
     full_name:str=Field(min_length=2,max_length=140); institutional_id:str=Field(min_length=2,max_length=60)
     email:EmailStr; phone:str=Field(min_length=10,max_length=20); department:str
     role:str; academic_year:Optional[str]=None; designation:Optional[str]=None
+    programme_track:Optional[str]="NVIDIA CoE DGX B200 Programme"
     area_of_interest:Optional[str]=None; technical_skills:Optional[str]=None
     password:str=Field(min_length=8)
+class VerifyEmailIn(BaseModel):
+    email:EmailStr
+    code:str=Field(min_length=6,max_length=6)
+class ResendCodeIn(BaseModel):
+    email:EmailStr
+class ApplicationReviewIn(BaseModel):
+    status:str
+    remarks:Optional[str]=""
 class Login(BaseModel): email:EmailStr; password:str
 class ProfileUpdate(BaseModel):
     full_name:Optional[str]=None; phone:Optional[str]=None; department:Optional[str]=None
     area_of_interest:Optional[str]=None; technical_skills:Optional[str]=None
+
 class ProjectIn(BaseModel):
     title:str; problem_statement:str; description:str; domain:str
     technologies:Optional[str]=None; team_members:Optional[str]=None; faculty_guide:Optional[str]=None

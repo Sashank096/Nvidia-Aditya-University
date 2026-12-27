@@ -11,3 +11,9 @@ uploads/
 backend/uploads/
 *.db
 *.tsbuildinfo
+.amplify/
+amplify_outputs.json
+frontend/public/amplify_outputs.json
+frontend/src/amplify_outputs.json
+.env.local
+

@@ -4,6 +4,7 @@ import {
   Bell,
   CalendarDays,
   CheckCircle2,
+  ClipboardCheck,
   Download,
   Film,
   FolderKanban,
@@ -27,7 +28,10 @@ import api from '../services/api';
 import Registrations from '../Registrations';
 import { PartnerLockup } from '../components/BrandLogos';
 import { MediaItem, MediaRenderer } from '../components/MediaPlayer';
-import { AuthUser } from './AuthPages';
+import ApplicationTracker from '../components/ApplicationTracker';
+import { getMyApplication, listApplicationsAdmin, reviewApplicationAdmin } from '../services/coeService';
+import { fetchPortalBundle } from '../services/portalDataService';
+import type { AuthUser, ProgrammeApplication } from '../types/coe';
 
 const RESEARCH_ROLES = ['Student', 'Faculty', 'Research Scholar'];
 
@@ -45,13 +49,16 @@ export default function PortalWorkspace({
   onLogout: () => void;
 }) {
   const admin = user.role === 'Admin';
-  const [section, setSection] = useState('Overview');
+  const [section, setSection] = useState(admin ? 'Applications' : 'Application Status');
   const [data, setData] = useState<any>({});
+  const [applications, setApplications] = useState<ProgrammeApplication[]>([]);
+  const [myApplication, setMyApplication] = useState<ProgrammeApplication | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [search, setSearch] = useState('');
 
   const nav = admin
     ? [
+        ['Applications', ClipboardCheck],
         ['Overview', LayoutDashboard],
         ['Media & Videos', Film],
         ['Registrations', Users],
@@ -63,6 +70,7 @@ export default function PortalWorkspace({
         ['Reports', Download],
       ]
     : [
+        ['Application Status', ClipboardCheck],
         ['Overview', LayoutDashboard],
         ['Centre Videos & Media', Film],
         ['My Projects', FolderKanban],
@@ -75,27 +83,19 @@ export default function PortalWorkspace({
 
   useEffect(() => {
     Promise.all([
-      api.get('/dashboard'),
-      api.get('/projects'),
-      api.get('/activities'),
-      api.get('/gpu-requests'),
-      api.get('/announcements'),
-      api.get('/media'),
-      admin ? api.get('/users') : api.get('/notifications'),
+      fetchPortalBundle(user),
+      admin ? listApplicationsAdmin() : getMyApplication(),
     ])
-      .then((rs) =>
-        setData({
-          dash: rs[0].data,
-          projects: rs[1].data,
-          activities: rs[2].data,
-          gpu: rs[3].data,
-          ann: rs[4].data,
-          media: rs[5].data,
-          extra: rs[6].data,
-        })
-      )
+      .then(([bundle, appData]) => {
+        setData(bundle);
+        if (admin) {
+          setApplications(Array.isArray(appData) ? appData : []);
+        } else {
+          setMyApplication((appData as ProgrammeApplication | null) || null);
+        }
+      })
       .catch(console.error);
-  }, [refresh, admin]);
+  }, [refresh, admin, user.id]);
 
   const reload = () => setRefresh((x) => x + 1);
 
@@ -130,7 +130,7 @@ export default function PortalWorkspace({
 
       <div className="shell">
         <aside className="sidebar">
-          <div className="side-label">{admin ? 'ADMIN CONSOLE' : 'STUDENT WORKSPACE'}</div>
+          <div className="side-label">{admin ? 'ADMIN CONSOLE' : 'APPLICANT PORTAL'}</div>
           {nav.map(([name, Icon]: any) => (
             <button
               key={name}
@@ -160,8 +160,8 @@ export default function PortalWorkspace({
               </h1>
               <p className="muted">
                 {admin
-                  ? 'Manage users, GPU compute requests, workshops, reports, and upload Centre videos.'
-                  : 'Submit AI projects, request DGX B200 GPU access, register for workshops, and watch Centre videos.'}
+                  ? 'Manually review programme applications, send approval proof emails, and manage Centre workflows.'
+                  : 'Track your NVIDIA CoE programme application status, review approval proof, and access Centre resources.'}
               </p>
             </div>
             <div className="head-actions">
@@ -172,11 +172,26 @@ export default function PortalWorkspace({
             </div>
           </div>
 
+          {section === 'Applications' && admin && (
+            <AdminApplicationsPanel rows={applications} refresh={reload} />
+          )}
+          {section === 'Application Status' && !admin && (
+            <div style={{ display: 'grid', gap: 16 }}>
+              {myApplication ? (
+                <ApplicationTracker app={myApplication} />
+              ) : (
+                <div className="panel">
+                  <p className="muted">Loading your programme application status...</p>
+                </div>
+              )}
+            </div>
+          )}
           {section === 'Overview' && (
             <Overview
               data={data.dash || {}}
               admin={admin}
               onNavigate={setSection}
+              myApplication={myApplication}
             />
           )}
           {section === 'Media & Videos' && admin && (
@@ -240,16 +255,18 @@ function Overview({
   data,
   admin,
   onNavigate,
+  myApplication,
 }: {
   data: any;
   admin: boolean;
   onNavigate: (s: string) => void;
+  myApplication?: ProgrammeApplication | null;
 }) {
   if (!admin) {
     const cards = [
+      ['Application Status', myApplication?.status || 'Received by Admin', 'Application Status', myApplication?.application_id || 'Programme entry'],
       ['My Projects', data.my_projects || 0, 'My Projects', 'Submitted & active proposals'],
       ['My GPU Requests', data.my_gpu_requests || 0, 'GPU Requests', 'DGX B200 compute applications'],
-      ['Registered Workshops', data.registered_activities || 0, 'Activities', 'Your workshop enrollments'],
       ['Centre Videos', data.videos_count || 0, 'Centre Videos & Media', 'Published training & tour videos'],
     ];
     return (
@@ -1328,3 +1345,186 @@ async function download(k: string, f: string) {
   a.click();
   URL.revokeObjectURL(u);
 }
+
+function AdminApplicationsPanel({
+  rows,
+  refresh,
+}: {
+  rows: ProgrammeApplication[];
+  refresh: () => void;
+}) {
+  const [filterStatus, setFilterStatus] = useState('');
+  const [q, setQ] = useState('');
+  const [remarksMap, setRemarksMap] = useState<Record<string, string>>({});
+  const [busyId, setBusyId] = useState<string>('');
+  const [feedback, setFeedback] = useState<string>('');
+  const [error, setError] = useState<string>('');
+  const [selected, setSelected] = useState<ProgrammeApplication | null>(null);
+
+  const filtered = rows.filter((a) => {
+    if (filterStatus && a.status !== filterStatus) return false;
+    if (q.trim()) {
+      const hay = `${a.application_id} ${a.full_name} ${a.email} ${a.institutional_id} ${a.department} ${a.role}`.toLowerCase();
+      if (!hay.includes(q.trim().toLowerCase())) return false;
+    }
+    return true;
+  });
+
+  async function updateStatus(appId: string, status: string) {
+    setBusyId(appId);
+    setFeedback('');
+    setError('');
+    try {
+      const remarks = remarksMap[appId] ?? '';
+      const updated = await reviewApplicationAdmin(appId, status, remarks);
+      const emailMsg = updated.email_delivery?.sent
+        ? `Confirmation email sent (${updated.email_delivery.provider}).`
+        : 'Status updated in database.';
+      setFeedback(`${appId} updated to "${status}". ${emailMsg}`);
+      if (selected?.application_id === appId) {
+        setSelected(updated);
+      }
+      refresh();
+    } catch (err: any) {
+      setError(err?.response?.data?.detail || err?.message || 'Failed to update application status');
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  return (
+    <div style={{ display: 'grid', gap: 16 }}>
+      <div className="panel">
+        <div className="panel-head">
+          <div>
+            <h3>Programme Entry Applications ({rows.length})</h3>
+            <p className="muted">
+              Every verified Outlook (.in) student and faculty applicant enters this queue. Move applications through <b>On Process</b> or manually <b>Approve</b> to email their official programme registration proof.
+            </p>
+          </div>
+          <div className="head-actions">
+            <select
+              value={filterStatus}
+              onChange={(e) => setFilterStatus(e.target.value)}
+              style={{ width: 180 }}
+            >
+              <option value="">All Statuses</option>
+              <option value="Received by Admin">Received by Admin</option>
+              <option value="Under Review">Under Review</option>
+              <option value="On Process">On Process</option>
+              <option value="Approved">Approved</option>
+              <option value="Rejected">Rejected</option>
+            </select>
+            <div className="search" style={{ width: 250 }}>
+              <Search size={16} />
+              <input
+                placeholder="Search APP-ID, email, roll no..."
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+              />
+            </div>
+          </div>
+        </div>
+        {feedback && <p className="success-msg" style={{ marginTop: 10 }}>{feedback}</p>}
+        {error && <p className="error-msg" style={{ marginTop: 10 }}>{error}</p>}
+      </div>
+
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Application ID</th>
+              <th>Applicant</th>
+              <th>Outlook (.in) Email</th>
+              <th>Role / Dept</th>
+              <th>Programme Track</th>
+              <th>Status</th>
+              <th>Remarks</th>
+              <th>Manual Decision</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filtered.map((a) => (
+              <tr key={a.application_id}>
+                <td>
+                  <button
+                    type="button"
+                    className="text-link"
+                    onClick={() => setSelected(a)}
+                  >
+                    {a.application_id}
+                  </button>
+                </td>
+                <td>
+                  <b>{a.full_name}</b>
+                  <small>{a.institutional_id}</small>
+                </td>
+                <td>{a.email}</td>
+                <td>
+                  {a.role}
+                  <small>{a.department}</small>
+                </td>
+                <td>{a.programme_track || 'NVIDIA CoE Programme'}</td>
+                <td>
+                  <span className="badge">{a.status}</span>
+                </td>
+                <td>
+                  <input
+                    placeholder="Admin remarks..."
+                    value={remarksMap[a.application_id] ?? a.admin_remarks ?? ''}
+                    onChange={(e) =>
+                      setRemarksMap({ ...remarksMap, [a.application_id]: e.target.value })
+                    }
+                    style={{ minWidth: 160 }}
+                  />
+                </td>
+                <td>
+                  <div className="row-actions" style={{ marginTop: 0 }}>
+                    <button
+                      type="button"
+                      className="secondary small"
+                      disabled={busyId === a.application_id}
+                      onClick={() => updateStatus(a.application_id, 'On Process')}
+                    >
+                      On Process
+                    </button>
+                    <button
+                      type="button"
+                      className="primary small"
+                      disabled={busyId === a.application_id}
+                      onClick={() => updateStatus(a.application_id, 'Approved')}
+                    >
+                      Approve
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary small"
+                      disabled={busyId === a.application_id}
+                      onClick={() => updateStatus(a.application_id, 'Rejected')}
+                    >
+                      Reject
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!filtered.length && <div className="empty">No programme applications match this filter yet.</div>}
+      </div>
+
+      {selected && (
+        <div className="panel">
+          <div className="panel-head" style={{ marginBottom: 12 }}>
+            <h3>Selected Application Timeline · {selected.application_id}</h3>
+            <button type="button" className="secondary small" onClick={() => setSelected(null)}>
+              Close
+            </button>
+          </div>
+          <ApplicationTracker app={selected} />
+        </div>
+      )}
+    </div>
+  );
+}
+

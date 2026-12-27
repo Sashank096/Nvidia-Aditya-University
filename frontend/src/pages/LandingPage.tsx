@@ -17,9 +17,11 @@ import {
   Zap,
   CheckCircle2,
 } from 'lucide-react';
-import api from '../services/api';
 import { PartnerLockup } from '../components/BrandLogos';
 import { MediaItem, MediaRenderer, resolveMediaUrl } from '../components/MediaPlayer';
+import ApplicationTracker from '../components/ApplicationTracker';
+import { trackApplication } from '../services/coeService';
+import { fetchPublicShowcase } from '../services/portalDataService';
 import {
   COMPLETED_WORKSHOPS,
   DEPARTMENT_COHORTS,
@@ -32,7 +34,7 @@ import {
   ROADMAP_2027,
   SAMPLE_PROJECTS,
 } from '../data/showcaseDefaults';
-import { AuthUser } from './AuthPages';
+import type { AuthUser, ProgrammeApplication } from '../types/coe';
 
 type ShowcasePayload = {
   stats: {
@@ -77,15 +79,14 @@ export default function LandingPage({
   const [activeMedia, setActiveMedia] = useState<MediaItem | null>(null);
   const [activeView, setActiveView] = useState<'exploded' | 'rear' | 'bays' | 'gold'>('exploded');
   const [refInput, setRefInput] = useState('');
-  const [refResult, setRefResult] = useState<any>(null);
+  const [refResult, setRefResult] = useState<ProgrammeApplication | null>(null);
   const [refError, setRefError] = useState('');
   const [accessTab, setAccessTab] = useState<'student' | 'faculty'>('student');
   const nav = useNavigate();
 
   useEffect(() => {
-    api
-      .get('/public/showcase')
-      .then((res) => setShowcase(res.data))
+    fetchPublicShowcase()
+      .then((data) => setShowcase(data))
       .catch(() => {});
   }, []);
 
@@ -132,12 +133,10 @@ export default function LandingPage({
     setRefResult(null);
     if (!refInput.trim()) return;
     try {
-      const res = await api.get('/public/application-status', {
-        params: { ref: refInput.trim() },
-      });
-      setRefResult(res.data);
+      const data = await trackApplication(refInput.trim());
+      setRefResult(data);
     } catch (err: any) {
-      setRefError(err.response?.data?.detail || 'Application reference not found');
+      setRefError(err?.response?.data?.detail || err?.message || 'Application reference not found');
     }
   }
 
@@ -822,20 +821,14 @@ export default function LandingPage({
               <div className="mono-tag">TRACK AN APPLICATION</div>
               <div className="track-row">
                 <input
-                  placeholder="Enter reference ID (e.g. GPU-1 or PRJ-1)"
+                  placeholder="Enter Application ID (e.g. APP-2026-0001), Outlook .in email, GPU-1, or PRJ-1"
                   value={refInput}
                   onChange={(e) => setRefInput(e.target.value)}
                 />
                 <button className="primary" type="submit">Check status</button>
               </div>
               {refError && <p className="error-msg">{refError}</p>}
-              {refResult && (
-                <div className="track-result">
-                  <strong>{refResult.reference} · {refResult.status}</strong>
-                  <span>{refResult.title} ({refResult.kind})</span>
-                  <small>{refResult.remarks}</small>
-                </div>
-              )}
+              {refResult && <ApplicationTracker app={refResult} compact />}
             </form>
           </div>
 

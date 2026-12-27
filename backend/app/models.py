@@ -13,11 +13,17 @@ class User(Base):
     department=Column(String(100), nullable=False, index=True)
     role=Column(String(30), nullable=False, index=True)
     academic_year=Column(String(30)); designation=Column(String(100))
+    programme_track=Column(String(160), default="NVIDIA CoE DGX B200 Programme")
     area_of_interest=Column(Text); technical_skills=Column(Text)
     hashed_password=Column(String(255), nullable=False)
     is_active=Column(Boolean, default=True); is_approved=Column(Boolean, default=True)
+    email_verified=Column(Boolean, default=False)
+    email_verified_at=Column(DateTime(timezone=True), nullable=True)
+    verification_code_hash=Column(String(255), nullable=True)
+    verification_code_expires_at=Column(DateTime(timezone=True), nullable=True)
     created_at=Column(DateTime(timezone=True), server_default=func.now())
     projects=relationship("Project", back_populates="owner")
+
 
 class Project(Base):
     __tablename__="projects"
@@ -99,3 +105,42 @@ class MediaItem(Base):
     uploaded_by=Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at=Column(DateTime(timezone=True), server_default=func.now())
 
+
+class ProgrammeApplication(Base):
+    __tablename__="programme_applications"
+    id=Column(Integer, primary_key=True)
+    application_id=Column(String(40), unique=True, nullable=False, index=True)
+    user_id=Column(Integer, ForeignKey("users.id"), unique=True, nullable=False, index=True)
+    full_name=Column(String(140), nullable=False)
+    institutional_id=Column(String(60), nullable=False, index=True)
+    email=Column(String(180), nullable=False, index=True)
+    phone=Column(String(20), nullable=False)
+    department=Column(String(100), nullable=False, index=True)
+    role=Column(String(30), nullable=False, index=True)
+    academic_year=Column(String(30))
+    designation=Column(String(100))
+    programme_track=Column(String(160), default="NVIDIA CoE DGX B200 Programme")
+    area_of_interest=Column(Text)
+    technical_skills=Column(Text)
+    email_verified=Column(Boolean, default=True)
+    status=Column(String(40), default="Received by Admin", index=True)
+    admin_remarks=Column(Text)
+    confirmation_email_sent=Column(Boolean, default=False)
+    approval_email_sent=Column(Boolean, default=False)
+    reviewed_by=Column(Integer, ForeignKey("users.id"), nullable=True)
+    reviewed_at=Column(DateTime(timezone=True), nullable=True)
+    created_at=Column(DateTime(timezone=True), server_default=func.now())
+    updated_at=Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    timeline=relationship("ApplicationTimeline", back_populates="application", order_by="ApplicationTimeline.id")
+
+
+class ApplicationTimeline(Base):
+    __tablename__="application_timelines"
+    id=Column(Integer, primary_key=True)
+    application_pk=Column(Integer, ForeignKey("programme_applications.id"), nullable=False, index=True)
+    stage_key=Column(String(40), nullable=False)
+    stage_title=Column(String(160), nullable=False)
+    description=Column(Text, nullable=False)
+    actor_email=Column(String(180))
+    created_at=Column(DateTime(timezone=True), server_default=func.now())
+    application=relationship("ProgrammeApplication", back_populates="timeline")
