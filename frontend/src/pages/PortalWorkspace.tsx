@@ -1498,7 +1498,14 @@ function AdminApplicationsPanel({
       }
       refresh();
     } catch (err: any) {
-      setError(err?.response?.data?.detail || err?.message || 'Failed to update application status');
+      const detail =
+        err?.response?.data?.detail ||
+        err?.message ||
+        'Failed to update application status';
+      setError(detail);
+      if (err?.response?.status === 404) {
+        refresh();
+      }
     } finally {
       setBusyId('');
     }
