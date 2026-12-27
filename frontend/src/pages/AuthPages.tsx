@@ -19,6 +19,21 @@ import type { AuthUser, ProgrammeApplication } from '../types/coe';
 
 export type { AuthUser };
 
+function getFriendlyApiError(err: any, fallback: string): string {
+  const data = err?.response?.data;
+  if (typeof data?.detail === 'string') return data.detail;
+  if (typeof data?.message === 'string') return data.message;
+  if (Array.isArray(data?.detail)) {
+    const first = data.detail.find((item: any) => item?.msg);
+    if (first?.msg) return String(first.msg);
+  }
+  if (err?.response?.status === 409) return 'This email or roll/faculty ID is already registered.';
+  if (err?.response?.status === 400) return 'Please check the entered details and try again.';
+  return err?.message && err.message !== 'Request failed with status code 400'
+    ? err.message
+    : fallback;
+}
+
 function DevOtpHelper({
   email,
   kind = 'verification_otp',
@@ -26,6 +41,12 @@ function DevOtpHelper({
   email: string;
   kind?: 'verification_otp' | 'password_reset_otp';
 }) {
+  if (
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1'
+  ) {
+    return null;
+  }
   const [devCode, setDevCode] = useState<string>('');
   const [checked, setChecked] = useState(false);
 
@@ -104,7 +125,7 @@ export function LoginPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
         nav('/portal');
       }
     } catch (err: any) {
-      setError(err?.message || 'Invalid email or password');
+      setError(getFriendlyApiError(err, 'Invalid email or password'));
     } finally {
       setBusy(false);
     }
@@ -124,7 +145,7 @@ export function LoginPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
         setNotice('Email verified. Please sign in now.');
       }
     } catch (err: any) {
-      setError(err?.response?.data?.detail || err?.message || 'Invalid 6-digit verification code');
+      setError(getFriendlyApiError(err, 'Invalid 6-digit verification code'));
     } finally {
       setBusy(false);
     }
@@ -137,7 +158,7 @@ export function LoginPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
       const res = await resendVerificationCode(email);
       setNotice(res.message || `A new 6-digit code was sent to ${email}.`);
     } catch (err: any) {
-      setError(err?.response?.data?.detail || err?.message || 'Could not resend verification code');
+      setError(getFriendlyApiError(err, 'Could not resend verification code'));
     }
   }
 
@@ -151,7 +172,7 @@ export function LoginPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
       setNotice(res.message || `A 6-digit password reset code was sent to ${email}.`);
       setView('forgot-confirm');
     } catch (err: any) {
-      setError(err?.response?.data?.detail || err?.message || 'Could not start password reset');
+      setError(getFriendlyApiError(err, 'Could not start password reset'));
     } finally {
       setBusy(false);
     }
@@ -175,7 +196,7 @@ export function LoginPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
       resetToLogin(true);
       setNotice(res.message || 'Password updated successfully. Sign in with your new password.');
     } catch (err: any) {
-      setError(err?.response?.data?.detail || err?.message || 'Could not reset password');
+      setError(getFriendlyApiError(err, 'Could not reset password'));
     } finally {
       setBusy(false);
     }
@@ -471,7 +492,7 @@ export function RegisterPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
       setNotice(res.message || `A 6-digit verification code was sent to ${email}.`);
       setStep('verify');
     } catch (err: any) {
-      setError(err?.message || 'Could not send the verification code');
+      setError(getFriendlyApiError(err, 'Could not send the verification code'));
     } finally {
       setBusy(false);
     }
@@ -489,7 +510,7 @@ export function RegisterPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
       setNotice('Your application was received and is under Administrator review.');
       setStep('submitted');
     } catch (err: any) {
-      setError(err?.response?.data?.detail || err?.message || 'Invalid 6-digit verification code');
+      setError(getFriendlyApiError(err, 'Invalid 6-digit verification code'));
     } finally {
       setBusy(false);
     }
@@ -501,7 +522,7 @@ export function RegisterPage({ onAuth }: { onAuth: (u: AuthUser) => void }) {
       const res = await resendVerificationCode(form.email.trim().toLowerCase());
       setNotice(res.message || `A new 6-digit verification code was sent to ${form.email.trim().toLowerCase()}.`);
     } catch (err: any) {
-      setError(err?.response?.data?.detail || err?.message || 'Could not resend code');
+      setError(getFriendlyApiError(err, 'Could not resend verification code'));
     }
   }
 

@@ -171,8 +171,13 @@ def register(data:Register, db:Session=Depends(get_db)):
         raise HTTPException(400, policy_msg)
 
     inst_id = data.institutional_id.strip().upper()
-    if db.query(User).filter((User.email==email)|(User.institutional_id==inst_id)).first():
-        raise HTTPException(409, "An account with this email or institutional roll number already exists")
+    existing_email = db.query(User).filter(User.email == email).first()
+    if existing_email:
+        raise HTTPException(409, "This university email is already registered. Use Sign In or reset your password.")
+
+    existing_id = db.query(User).filter(User.institutional_id == inst_id).first()
+    if existing_id:
+        raise HTTPException(409, "This roll number or faculty ID is already registered. Please verify the ID or sign in.")
 
     u = User(
         full_name=data.full_name.strip(),
