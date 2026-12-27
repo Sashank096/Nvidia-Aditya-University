@@ -1934,3 +1934,161 @@ footer {
     padding: 14px 16px;
   }
 }
+
+/* Application Tracker & Outlook Verification UI */
+.tracker-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 22px;
+  display: grid;
+  gap: 16px;
+}
+.tracker-card.is-approved {
+  border-color: var(--border-strong);
+  box-shadow: 0 0 0 1px rgba(118, 185, 0, 0.2);
+}
+.tracker-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.status-pill-strong {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 13px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  border: 1px solid var(--border);
+  background: var(--surface2);
+}
+.status-pill-strong.approved {
+  background: rgba(118, 185, 0, 0.18);
+  border-color: var(--border-strong);
+  color: var(--lime);
+}
+.status-pill-strong.pending {
+  background: rgba(190, 147, 55, 0.14);
+  border-color: rgba(190, 147, 55, 0.4);
+  color: var(--gold);
+}
+.status-pill-strong.rejected {
+  background: rgba(248, 113, 113, 0.14);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #f87171;
+}
+.tracker-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+}
+.tracker-meta-grid small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+}
+.tracker-meta-grid strong {
+  font-size: 13px;
+}
+.tracker-steps {
+  display: grid;
+  gap: 10px;
+}
+.tracker-step {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+}
+.tracker-step.step-done {
+  border-color: rgba(118, 185, 0, 0.32);
+}
+.tracker-step.step-active {
+  border-color: rgba(163, 230, 53, 0.5);
+  background: rgba(118, 185, 0, 0.08);
+}
+.tracker-step.step-rejected {
+  border-color: rgba(248, 113, 113, 0.45);
+}
+.tracker-step-icon {
+  display: grid;
+  place-items: center;
+  padding-top: 2px;
+}
+.tracker-step-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.tracker-step-body p {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+}
+.proof-banner,
+.info-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: rgba(118, 185, 0, 0.12);
+  border: 1px solid var(--border-strong);
+  font-size: 13px;
+}
+.dev-otp-box {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--surface2);
+  border: 1px dashed var(--border-strong);
+}
+.dev-otp-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.tracker-history {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  display: grid;
+  gap: 8px;
+}
+.tracker-history-row {
+  display: grid;
+  grid-template-columns: 125px 210px 1fr;
+  gap: 10px;
+  font-size: 12px;
+  align-items: baseline;
+}
+@media (max-width: 720px) {
+  .tracker-history-row {
+    grid-template-columns: 1fr;
+    gap: 3px;
+  }
+}
+@keyframes spin-slow {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.spin-slow {
+  animation: spin-slow 4s linear infinite;
+}
+

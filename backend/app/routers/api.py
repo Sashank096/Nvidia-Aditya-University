@@ -1,7 +1,8 @@
 import os, re, uuid, mimetypes
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Form, Request
-from fastapi.responses import StreamingResponse, Response
+from fastapi.responses import StreamingResponse, Response, JSONResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from typing import Optional
@@ -12,6 +13,17 @@ from ..models import *
 from ..schemas import *
 from ..security import *
 from ..config import settings
+from ..services.email_policy import validate_outlook_in_email
+from ..services.mailer import (
+    DEV_OUTBOX,
+    send_application_status_email,
+    send_verification_otp_email,
+)
+from ..services.applications import (
+    ALLOWED_APPLICATION_STATUSES,
+    app_out,
+    create_application_for_user,
+)
 
 router=APIRouter()
 
@@ -26,10 +38,17 @@ VIDEO_EXTS = {".mp4", ".webm", ".mov", ".m4v"}
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 MAX_UPLOAD_BYTES = 150 * 1024 * 1024
 
+def _as_utc(dt: Optional[datetime]) -> Optional[datetime]:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
 def notify(db, uid, title, message):
     db.add(Notification(user_id=uid,title=title,message=message))
 def user_out(u):
-    return {"id":u.id,"full_name":u.full_name,"institutional_id":u.institutional_id,"email":u.email,"phone":u.phone,"department":u.department,"role":u.role,"academic_year":u.academic_year,"designation":u.designation,"area_of_interest":u.area_of_interest,"technical_skills":u.technical_skills,"is_active":u.is_active,"is_approved":u.is_approved,"created_at":u.created_at}
+    return {"id":u.id,"full_name":u.full_name,"institutional_id":u.institutional_id,"email":u.email,"phone":u.phone,"department":u.department,"role":u.role,"academic_year":u.academic_year,"designation":u.designation,"programme_track":u.programme_track,"area_of_interest":u.area_of_interest,"technical_skills":u.technical_skills,"is_active":u.is_active,"is_approved":u.is_approved,"email_verified":bool(u.email_verified),"created_at":u.created_at}
 def project_out(p):
     return {"id":p.id,"title":p.title,"problem_statement":p.problem_statement,"description":p.description,"domain":p.domain,"technologies":p.technologies,"team_members":p.team_members,"faculty_guide":p.faculty_guide,"github_url":p.github_url,"expected_completion":p.expected_completion,"status":p.status,"review_remarks":p.review_remarks,"owner_id":p.owner_id,"owner_name":p.owner.full_name if p.owner else ""}
 def activity_out(a, count=0, registered=False):
@@ -37,6 +56,16 @@ def activity_out(a, count=0, registered=False):
 def media_out(m: MediaItem):
     url = f"/api/media/{m.id}/stream" if m.source_kind == "upload" else (m.external_url or "")
     return {"id":m.id,"title":m.title,"description":m.description or "","media_type":m.media_type,"source_kind":m.source_kind,"category":m.category or "Centre Showcase","mime_type":m.mime_type,"file_size":m.file_size,"url":url,"external_url":m.external_url,"is_published":m.is_published,"created_at":m.created_at}
+
+def _build_ref_steps(kind: str, status: str, created_at, remarks: str):
+    in_proc = status in ("Under Review", "In Progress")
+    done = status in ("Approved", "Completed", "Rejected")
+    return [
+        {"key": "SUBMITTED", "label": f"{kind} Submitted", "description": "Application logged in NVIDIA CoE portal.", "state": "done", "timestamp": created_at},
+        {"key": "RECEIVED", "label": "Received by Admin", "description": "Admin has received your request.", "state": "done" if (in_proc or done) else "active", "timestamp": created_at},
+        {"key": "ON_PROCESS", "label": "Under Review / On Process", "description": remarks or "Coordinator review in progress.", "state": "done" if done else ("active" if in_proc else "pending"), "timestamp": None},
+        {"key": "DECISION", "label": f"Final Status: {status}", "description": remarks or "Awaiting decision.", "state": "rejected" if status == "Rejected" else ("done" if status in ("Approved", "Completed") else "pending"), "timestamp": None},
+    ]
 
 @router.get("/public/showcase")
 def public_showcase(db:Session=Depends(get_db)):
@@ -62,19 +91,64 @@ def public_showcase(db:Session=Depends(get_db)):
     }
 
 @router.get("/public/application-status")
-def application_status(ref:str=Query(...,min_length=1,max_length=40), db:Session=Depends(get_db)):
-    cleaned = ref.strip().upper()
-    m = re.fullmatch(r"(?:GPU-|PRJ-)?(\d+)", cleaned)
-    if not m: raise HTTPException(400, "Enter a valid reference ID (e.g. GPU-1, PRJ-1, or numeric ID)")
+def application_status(ref:str=Query(...,min_length=1,max_length=180), db:Session=Depends(get_db)):
+    cleaned = ref.strip()
+    upper = cleaned.upper()
+    lower = cleaned.lower()
+
+    if "@" in lower:
+        app_rec = db.query(ProgrammeApplication).filter(func.lower(ProgrammeApplication.email) == lower).first()
+        if app_rec:
+            return app_out(app_rec, public_masked=True)
+        raise HTTPException(404, "No programme application found for this Outlook email")
+
+    app_rec = db.query(ProgrammeApplication).filter(func.upper(ProgrammeApplication.application_id) == upper).first()
+    if app_rec:
+        return app_out(app_rec, public_masked=True)
+
+    app_short = re.fullmatch(r"APP-(\d+)", upper)
+    if app_short:
+        rid = int(app_short.group(1))
+        app_rec = db.query(ProgrammeApplication).get(rid)
+        if app_rec:
+            return app_out(app_rec, public_masked=True)
+
+    m = re.fullmatch(r"(?:GPU-|PRJ-)?(\d+)", upper)
+    if not m:
+        raise HTTPException(400, "Enter a valid Application ID (e.g. APP-2026-0001), Outlook .in email, GPU-1, or PRJ-1")
     rid = int(m.group(1))
-    if not cleaned.startswith("PRJ-"):
+    if not upper.startswith("PRJ-"):
         g = db.query(GPURequest).get(rid)
         if g:
-            return {"reference":f"GPU-{g.id}","kind":"GPU Access Request","title":g.project_name,"status":g.status,"remarks":g.admin_remarks or "Awaiting review","created_at":g.created_at}
+            return {
+                "reference": f"GPU-{g.id}",
+                "kind": "GPU Access Request",
+                "title": g.project_name,
+                "status": g.status,
+                "status_summary": g.admin_remarks or f"GPU compute request is {g.status}.",
+                "remarks": g.admin_remarks or "Awaiting review",
+                "created_at": g.created_at,
+                "steps": _build_ref_steps("GPU Access Request", g.status, g.created_at, g.admin_remarks or ""),
+            }
     p = db.query(Project).get(rid)
     if p:
-        return {"reference":f"PRJ-{p.id}","kind":"Project Submission","title":p.title,"status":p.status,"remarks":p.review_remarks or "Submitted for evaluation","created_at":p.created_at}
+        return {
+            "reference": f"PRJ-{p.id}",
+            "kind": "Project Submission",
+            "title": p.title,
+            "status": p.status,
+            "status_summary": p.review_remarks or f"Project submission is {p.status}.",
+            "remarks": p.review_remarks or "Submitted for evaluation",
+            "created_at": p.created_at,
+            "steps": _build_ref_steps("Project Submission", p.status, p.created_at, p.review_remarks or ""),
+        }
     raise HTTPException(404, "No application found for this reference ID")
+
+def _issue_verification_otp(user: User) -> str:
+    code = generate_otp_code()
+    user.verification_code_hash = hash_otp(user.email, code)
+    user.verification_code_expires_at = datetime.now(timezone.utc) + timedelta(minutes=settings.OTP_EXPIRE_MINUTES)
+    return code
 
 @router.post("/auth/register")
 def register(data:Register, db:Session=Depends(get_db)):
@@ -82,10 +156,14 @@ def register(data:Register, db:Session=Depends(get_db)):
     if role not in ("Student","Faculty","Research Scholar"):
         raise HTTPException(403, "Self-registration is available for Student, Faculty, and Research Scholar accounts only")
     email = data.email.strip().lower()
+    ok, policy_msg = validate_outlook_in_email(email)
+    if not ok:
+        raise HTTPException(400, policy_msg)
+
     inst_id = data.institutional_id.strip().upper()
     if db.query(User).filter((User.email==email)|(User.institutional_id==inst_id)).first():
         raise HTTPException(409, "An account with this email or institutional roll number already exists")
-    approved = not settings.REGISTRATION_APPROVAL_REQUIRED
+
     u = User(
         full_name=data.full_name.strip(),
         institutional_id=inst_id,
@@ -95,16 +173,74 @@ def register(data:Register, db:Session=Depends(get_db)):
         role=role,
         academic_year=data.academic_year,
         designation=data.designation,
+        programme_track=(data.programme_track or "NVIDIA CoE DGX B200 Programme").strip(),
         area_of_interest=data.area_of_interest,
         technical_skills=data.technical_skills,
         hashed_password=hash_password(data.password),
         is_active=True,
-        is_approved=approved,
+        is_approved=not settings.REGISTRATION_APPROVAL_REQUIRED,
+        email_verified=False,
     )
+    otp = _issue_verification_otp(u)
     db.add(u); db.commit(); db.refresh(u)
-    if not approved:
-        return {"pending_approval":True,"message":"Registration submitted and awaiting administrator approval","user":user_out(u)}
-    return {"access_token":create_token(u),"token_type":"bearer","user":user_out(u)}
+    mail_res = send_verification_otp_email(u.email, u.full_name, otp)
+    return {
+        "verification_required": True,
+        "email": u.email,
+        "expires_in_minutes": settings.OTP_EXPIRE_MINUTES,
+        "message": f"6-digit verification code sent to {u.email}. Enter it below to verify your Outlook (.in) email and complete your application.",
+        "email_delivery": mail_res,
+        "user": user_out(u),
+    }
+
+@router.post("/auth/verify-email")
+def verify_email(data:VerifyEmailIn, db:Session=Depends(get_db)):
+    email = data.email.strip().lower()
+    code = data.code.strip()
+    u = db.query(User).filter(User.email == email).first()
+    if not u:
+        raise HTTPException(404, "No registration found for this email")
+    if not u.is_active:
+        raise HTTPException(403, "Account is deactivated")
+
+    if not u.email_verified:
+        exp = _as_utc(u.verification_code_expires_at)
+        if not exp or datetime.now(timezone.utc) > exp:
+            raise HTTPException(400, "Verification code has expired. Please request a new 6-digit code.")
+        if not verify_otp(email, code, u.verification_code_hash):
+            raise HTTPException(400, "Invalid 6-digit verification code. Please check your Outlook inbox.")
+        u.email_verified = True
+        u.email_verified_at = datetime.now(timezone.utc)
+        u.verification_code_hash = None
+        u.verification_code_expires_at = None
+        db.commit()
+        db.refresh(u)
+
+    app_rec, _, mail_res = create_application_for_user(db, u, send_email=True)
+    return {
+        "access_token": create_token(u),
+        "token_type": "bearer",
+        "user": user_out(u),
+        "application": app_out(app_rec),
+        "email_delivery": mail_res,
+    }
+
+@router.post("/auth/resend-code")
+def resend_code(data:ResendCodeIn, db:Session=Depends(get_db)):
+    email = data.email.strip().lower()
+    u = db.query(User).filter(User.email == email).first()
+    if not u:
+        raise HTTPException(404, "No account found for this email")
+    if u.email_verified:
+        return {"already_verified": True, "message": "This email is already verified. Please sign in."}
+    otp = _issue_verification_otp(u)
+    db.commit()
+    mail_res = send_verification_otp_email(u.email, u.full_name, otp)
+    return {
+        "message": f"A new 6-digit verification code has been sent to {u.email}.",
+        "expires_in_minutes": settings.OTP_EXPIRE_MINUTES,
+        "email_delivery": mail_res,
+    }
 
 @router.post("/auth/login")
 def login(data:Login,db:Session=Depends(get_db)):
@@ -112,10 +248,134 @@ def login(data:Login,db:Session=Depends(get_db)):
     u=db.query(User).filter(User.email==email).first()
     if not u or not verify_password(data.password,u.hashed_password): raise HTTPException(401,"Invalid email or password")
     if not u.is_active: raise HTTPException(403,"Account is deactivated")
-    if not u.is_approved: raise HTTPException(403,"Account is awaiting administrator approval")
-    return {"access_token":create_token(u),"token_type":"bearer","user":user_out(u)}
+
+    if u.role != "Admin":
+        ok, policy_msg = validate_outlook_in_email(email)
+        if not ok:
+            raise HTTPException(403, policy_msg)
+        if not u.email_verified:
+            otp = _issue_verification_otp(u)
+            db.commit()
+            send_verification_otp_email(u.email, u.full_name, otp)
+            return JSONResponse(
+                status_code=403,
+                content={
+                    "detail": f"Verify your Outlook (.in) email first. A 6-digit code was sent to {u.email}.",
+                    "verification_required": True,
+                    "email": u.email,
+                },
+            )
+        app_rec, _, _ = create_application_for_user(db, u, send_email=True)
+    else:
+        app_rec = None
+
+    return {
+        "access_token":create_token(u),
+        "token_type":"bearer",
+        "user":user_out(u),
+        "application":app_out(app_rec) if app_rec else None,
+    }
+
 @router.get("/auth/me")
 def me(u:User=Depends(current_user)): return user_out(u)
+
+@router.get("/applications/me")
+def my_application(db:Session=Depends(get_db), u:User=Depends(current_user)):
+    if u.role == "Admin":
+        return None
+    app_rec = db.query(ProgrammeApplication).filter_by(user_id=u.id).first()
+    if not app_rec:
+        app_rec, _, _ = create_application_for_user(db, u, send_email=True)
+    return app_out(app_rec)
+
+@router.get("/applications")
+def list_applications(status:str="", role:str="", department:str="", search:str="", db:Session=Depends(get_db), a:User=Depends(roles("Admin"))):
+    q = db.query(ProgrammeApplication)
+    if status:
+        q = q.filter(ProgrammeApplication.status == status)
+    if role:
+        q = q.filter(ProgrammeApplication.role == role)
+    if department:
+        q = q.filter(ProgrammeApplication.department == department)
+    if search:
+        like = f"%{search}%"
+        q = q.filter(
+            (ProgrammeApplication.application_id.ilike(like))
+            | (ProgrammeApplication.full_name.ilike(like))
+            | (ProgrammeApplication.email.ilike(like))
+            | (ProgrammeApplication.institutional_id.ilike(like))
+        )
+    return [app_out(x) for x in q.order_by(ProgrammeApplication.id.desc()).all()]
+
+@router.patch("/applications/{app_ref}/review")
+def review_application(app_ref:str, data:ApplicationReviewIn, db:Session=Depends(get_db), a:User=Depends(roles("Admin"))):
+    status = (data.status or "").strip()
+    if status not in ALLOWED_APPLICATION_STATUSES:
+        raise HTTPException(400, f"Status must be one of: {', '.join(ALLOWED_APPLICATION_STATUSES)}")
+    app_rec = db.query(ProgrammeApplication).filter(func.upper(ProgrammeApplication.application_id) == app_ref.strip().upper()).first()
+    if not app_rec and app_ref.isdigit():
+        app_rec = db.query(ProgrammeApplication).get(int(app_ref))
+    if not app_rec:
+        raise HTTPException(404, "Programme application not found")
+
+    remarks = (data.remarks or "").strip()
+    now = datetime.now(timezone.utc)
+    app_rec.status = status
+    app_rec.admin_remarks = remarks or app_rec.admin_remarks
+    app_rec.reviewed_by = a.id
+    app_rec.reviewed_at = now
+
+    stage_meta = {
+        "Received by Admin": ("RECEIVED_BY_ADMIN", "Admin Has Received Your Application", remarks or "Application confirmed in Admin review queue."),
+        "Under Review": ("UNDER_REVIEW", "Application Under Coordinator Review", remarks or "Coordinator is reviewing your academic details."),
+        "On Process": ("ON_PROCESS", "Application On Process", remarks or "Your application is currently on process for NVIDIA CoE entry."),
+        "Approved": ("APPROVED", "Programme Registration Approved", remarks or "Manually approved by Admin. Official proof of programme registration emailed."),
+        "Rejected": ("REJECTED", "Application Not Approved", remarks or "Application was declined by the Administrator."),
+    }
+    stage_key, stage_title, stage_desc = stage_meta[status]
+    db.add(
+        ApplicationTimeline(
+            application_pk=app_rec.id,
+            stage_key=stage_key,
+            stage_title=stage_title,
+            description=stage_desc,
+            actor_email=a.email,
+        )
+    )
+
+    applicant = db.query(User).get(app_rec.user_id)
+    if applicant:
+        if status == "Approved":
+            applicant.is_approved = True
+        elif status == "Rejected":
+            applicant.is_approved = False
+        notify(
+            db,
+            applicant.id,
+            f"Application {app_rec.application_id}: {status}",
+            stage_desc,
+        )
+
+    db.add(AuditLog(actor_id=a.id, action="application_review", entity="programme_application", entity_id=app_rec.id, detail=f"{app_rec.application_id} -> {status}: {remarks}"))
+    db.commit()
+    db.refresh(app_rec)
+
+    mail_res = send_application_status_email(app_rec, remarks)
+    if status == "Approved" and mail_res.get("sent"):
+        app_rec.approval_email_sent = True
+        db.commit()
+        db.refresh(app_rec)
+
+    out = app_out(app_rec)
+    out["email_delivery"] = mail_res
+    return out
+
+@router.get("/dev/outbox")
+def dev_outbox():
+    if settings.APP_ENV != "development" or settings.SMTP_USER.strip():
+        raise HTTPException(404, "Not available")
+    return DEV_OUTBOX
+
 @router.get("/users/me")
 def profile(u:User=Depends(current_user)): return user_out(u)
 @router.put("/users/me")
@@ -139,7 +399,7 @@ def user_status(uid:int,active:bool,approved:Optional[bool]=None,db:Session=Depe
     db.commit(); return user_out(u)
 
 @router.post("/projects")
-def create_project(data:ProjectIn,db:Session=Depends(get_db),u:User=Depends(current_user)):
+def create_project(data:ProjectIn,db:Session=Depends(get_db),u:User=Depends(approved_member)):
     p=Project(**data.model_dump(),owner_id=u.id); db.add(p); db.commit(); db.refresh(p); return project_out(p)
 @router.get("/projects")
 def projects(status:str="",search:str="",db:Session=Depends(get_db),u:User=Depends(current_user)):
@@ -170,7 +430,7 @@ def activities(db:Session=Depends(get_db),u:User=Depends(current_user)):
         out.append(activity_out(a,c,reg))
     return out
 @router.post("/activities/{aid}/register")
-def register_activity(aid:int,db:Session=Depends(get_db),u:User=Depends(current_user)):
+def register_activity(aid:int,db:Session=Depends(get_db),u:User=Depends(approved_member)):
     a=db.query(Activity).get(aid)
     if not a or a.status!="Published": raise HTTPException(404,"Published activity not found")
     if db.query(ActivityRegistration).filter_by(activity_id=aid,user_id=u.id).first(): raise HTTPException(409,"Already registered")
@@ -183,7 +443,7 @@ def participants(aid:int,db:Session=Depends(get_db),u:User=Depends(roles("Admin"
     return [user_out(x) for x in rows]
 
 @router.post("/gpu-requests")
-def gpu_create(data:GPUIn,db:Session=Depends(get_db),u:User=Depends(current_user)):
+def gpu_create(data:GPUIn,db:Session=Depends(get_db),u:User=Depends(approved_member)):
     g=GPURequest(**data.model_dump(),user_id=u.id);db.add(g);db.flush()
     db.add(GPUHistory(request_id=g.id,status="Pending",remarks="Request submitted",actor_id=u.id));db.commit();db.refresh(g);return gpu_out(g)
 def gpu_out(g): return {"id":g.id,"project_name":g.project_name,"purpose":g.purpose,"gpu_requirement":g.gpu_requirement,"workload":g.workload,"duration":g.duration,"faculty_guide":g.faculty_guide,"remarks":g.remarks,"status":g.status,"admin_remarks":g.admin_remarks,"user_id":g.user_id,"created_at":g.created_at}
@@ -228,6 +488,7 @@ def notification_read(nid:int,db:Session=Depends(get_db),u:User=Depends(current_
 @router.get("/dashboard")
 def dashboard(db:Session=Depends(get_db),u:User=Depends(current_user)):
     if u.role!="Admin":
+        app_rec = db.query(ProgrammeApplication).filter_by(user_id=u.id).first()
         return {
             "my_projects":db.query(Project).filter_by(owner_id=u.id).count(),
             "my_gpu_requests":db.query(GPURequest).filter_by(user_id=u.id).count(),
@@ -235,14 +496,17 @@ def dashboard(db:Session=Depends(get_db),u:User=Depends(current_user)):
             "registered_activities":db.query(ActivityRegistration).filter_by(user_id=u.id).count(),
             "unread_notifications":db.query(Notification).filter_by(user_id=u.id,is_read=False).count(),
             "videos_count":db.query(MediaItem).filter_by(media_type="video",is_published=True).count(),
+            "application":app_out(app_rec) if app_rec else None,
         }
     users=db.query(User).count()
     roles_count={r:db.query(User).filter_by(role=r).count() for r in ["Student","Faculty","Research Scholar"]}
+    app_statuses={s:db.query(ProgrammeApplication).filter_by(status=s).count() for s in ALLOWED_APPLICATION_STATUSES}
     statuses={s:db.query(Project).filter_by(status=s).count() for s in ["Submitted","Under Review","Approved","In Progress","Completed","Rejected"]}
     gpu={s:db.query(GPURequest).filter_by(status=s).count() for s in ["Pending","Under Review","Approved","Rejected","Completed"]}
     depts=db.query(User.department,func.count(User.id)).group_by(User.department).all()
     months=db.query(func.date_format(User.created_at,"%Y-%m"),func.count(User.id)).group_by(func.date_format(User.created_at,"%Y-%m")).all() if "mysql" in str(db.bind.url) else []
-    return {"total_users":users,"roles":roles_count,"total_projects":db.query(Project).count(),"project_status":statuses,"total_activities":db.query(Activity).count(),"activity_registrations":db.query(ActivityRegistration).count(),"total_gpu_requests":db.query(GPURequest).count(),"gpu_status":gpu,"total_media":db.query(MediaItem).count(),"departments":[{"name":x or "Unspecified","count":c} for x,c in depts],"monthly_registrations":[{"month":m,"count":c} for m,c in months],"recent_users":[user_out(x) for x in db.query(User).order_by(User.id.desc()).limit(5)],"recent_projects":[project_out(x) for x in db.query(Project).order_by(Project.id.desc()).limit(5)]}
+    return {"total_users":users,"roles":roles_count,"total_applications":db.query(ProgrammeApplication).count(),"application_status":app_statuses,"pending_applications":app_statuses["Received by Admin"]+app_statuses["Under Review"]+app_statuses["On Process"],"total_projects":db.query(Project).count(),"project_status":statuses,"total_activities":db.query(Activity).count(),"activity_registrations":db.query(ActivityRegistration).count(),"total_gpu_requests":db.query(GPURequest).count(),"gpu_status":gpu,"total_media":db.query(MediaItem).count(),"departments":[{"name":x or "Unspecified","count":c} for x,c in depts],"monthly_registrations":[{"month":m,"count":c} for m,c in months],"recent_users":[user_out(x) for x in db.query(User).order_by(User.id.desc()).limit(5)],"recent_projects":[project_out(x) for x in db.query(Project).order_by(Project.id.desc()).limit(5)]}
+
 
 # --- Media & Video Studio ---
 @router.get("/media")

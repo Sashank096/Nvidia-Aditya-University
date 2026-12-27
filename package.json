@@ -1,0 +1,29 @@
+{
+  "name": "nvidia-aditya-university",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sandbox": "npx ampx sandbox --outputs-out-dir frontend/public",
+    "deploy:pipeline": "npx ampx pipeline-deploy --branch $AWS_BRANCH --app-id $AWS_APP_ID --outputs-out-dir frontend/public",
+    "frontend:dev": "npm --prefix frontend run dev",
+    "frontend:build": "npm --prefix frontend run build",
+    "typecheck:amplify": "npx tsc -p amplify/tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@aws-sdk/client-sesv2": "^3.700.0",
+    "aws-amplify": "^6.12.0",
+    "nodemailer": "^6.9.16"
+  },
+  "devDependencies": {
+    "@aws-amplify/backend": "^1.14.0",
+    "@aws-amplify/backend-cli": "^1.4.0",
+    "@types/aws-lambda": "^8.10.145",
+    "@types/node": "^22.10.0",
+    "@types/nodemailer": "^6.4.16",
+    "aws-cdk-lib": "^2.170.0",
+    "constructs": "^10.4.2",
+    "tsx": "^4.19.2",
+    "typescript": "~5.6.2"
+  }
+}
