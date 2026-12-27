@@ -37,6 +37,9 @@ def _seed_initial_media():
             db.commit()
 
 _seed_initial_media()
+if os.environ.get("VERCEL"):
+    from .seed import seed_local_accounts
+    seed_local_accounts()
 
 app=FastAPI(title="NVIDIA Centre of Excellence Management API",version="1.0.0")
 app.add_middleware(CORSMiddleware,allow_origins=[x.strip() for x in settings.CORS_ORIGINS.split(",")],allow_credentials=True,allow_methods=["*"],allow_headers=["*"])
