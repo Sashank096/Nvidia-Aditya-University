@@ -38,9 +38,9 @@ export function AdityaLogo({ height = 34 }: { height?: number }) {
 export function PartnerLockup({ compact = false }: { compact?: boolean }) {
   return (
     <div className={`partner-lockup ${compact ? 'compact' : ''}`}>
-      <NvidiaLogo height={compact ? 18 : 22} />
-      <span className="partner-sep" aria-hidden="true">×</span>
       <AdityaLogo height={compact ? 26 : 32} />
+      <span className="partner-sep" aria-hidden="true">×</span>
+      <NvidiaLogo height={compact ? 18 : 22} />
     </div>
   );
 }

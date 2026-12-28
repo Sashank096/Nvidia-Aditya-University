@@ -63,6 +63,7 @@ export function MediaRenderer({ item, autoPlay = false }: { item: MediaItem; aut
         src={resolveMediaUrl(item.url)}
         controls
         autoPlay={autoPlay}
+        muted={autoPlay}
         playsInline
         preload="metadata"
         className="media-el"
@@ -88,6 +89,7 @@ export function MediaRenderer({ item, autoPlay = false }: { item: MediaItem; aut
       src={resolveMediaUrl(item.url)}
       controls
       autoPlay={autoPlay}
+      muted={autoPlay}
       playsInline
       preload="metadata"
       className="media-el"

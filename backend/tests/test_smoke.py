@@ -1,4 +1,4 @@
-import os, tempfile
+import os, tempfile, uuid
 from pathlib import Path
 
 db_file = Path(tempfile.gettempdir()) / "nvidia_coe_smoke.db"
@@ -21,6 +21,55 @@ from app.models import User
 from app.security import hash_password
 
 c = TestClient(app)
+
+
+def test_public_showcase_tracks_student_and_faculty_roles():
+    before_response = c.get("/api/public/showcase")
+    assert before_response.status_code == 200
+    before = before_response.json()["stats"]
+    suffix = uuid.uuid4().hex
+    password_hash = hash_password("Passw0rd-long")
+    test_emails = [
+        f"count-{suffix}-{index}@adityauniversity.in"
+        for index in range(6)
+    ]
+    accounts = [
+        ("Student", True, True),
+        ("Research Scholar", True, True),
+        ("Faculty", True, True),
+        ("Admin", True, True),
+        ("Student", False, True),
+        ("Faculty", True, False),
+    ]
+
+    try:
+        with SessionLocal() as db:
+            for index, (role, active, approved) in enumerate(accounts):
+                db.add(
+                    User(
+                        full_name=f"Showcase Count {index}",
+                        institutional_id=f"count-{suffix}-{index}",
+                        email=test_emails[index],
+                        phone="9876543210",
+                        department="AI & ML",
+                        role=role,
+                        hashed_password=password_hash,
+                        is_active=active,
+                        is_approved=approved,
+                    )
+                )
+            db.commit()
+
+        after_response = c.get("/api/public/showcase")
+        assert after_response.status_code == 200
+        after = after_response.json()["stats"]
+        assert after["total_students"] == before["total_students"] + 2
+        assert after["total_faculty"] == before["total_faculty"] + 1
+        assert after["total_users"] == before["total_users"] + 3
+    finally:
+        with SessionLocal() as db:
+            db.query(User).filter(User.email.in_(test_emails)).delete(synchronize_session=False)
+            db.commit()
 
 
 def test_outlook_in_otp_application_approval_and_media_flows():

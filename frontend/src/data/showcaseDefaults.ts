@@ -7,11 +7,10 @@ export const MARQUEE_ITEMS = [
   'ADITYA UNIVERSITY · SURAMPALEM',
   'RESEARCH & GPU ACCESS',
 ];
-
 export const HERO_METRICS = [
   { value: '08', label: 'NVIDIA B200 GPUs', note: 'Blackwell architecture' },
   { value: '1.44 TB', label: 'GPU Memory', note: '1,440 GB HBM3e · 64 TB/s' },
-  { value: '494', label: 'Registered Users', note: '290 students · 204 faculty (+20.8%)' },
+  { value: null, label: 'Registered Users', note: 'Approved programme registrations · live portal count' },
   { value: '50', label: 'Selected Projects', note: '25 student · 25 faculty tracks' },
   { value: '08', label: 'Research Scholars', note: 'Full-time GPU allocation' },
 ];
@@ -47,6 +46,11 @@ export const REFERENCE_DOCS = [
     title: 'DGX B200 — AI Factory Foundation',
     meta: 'Hardware exploded view & enterprise AI platform architecture',
     href: '/docs/nvidia-dgx-b200-ai-factory.pdf',
+  },
+  {
+    title: 'NVIDIA Certificate of Competency — Fundamentals of Deep Learning',
+    meta: 'Awarded to Dr. Chandrasekhar Tadi · NVIDIA DLI · 23 January 2026',
+    href: '/docs/nvidia-dli-certificate.pdf',
   },
 ];
 
@@ -197,11 +201,4 @@ export const ROADMAP_2027 = [
     desc: 'Structured academic and industry partner GPU resource allocation guidelines.',
     note: 'POLICY FORMULATION COMPLETED',
   },
-];
-
-export const DEPARTMENT_COHORTS = [
-  { name: 'Aditya University (incl. 9 PhD scholars)', count: 187, detail: '158 students · 29 faculty' },
-  { name: 'Aditya College of Engg. & Tech (ACET)', count: 43, detail: '39 students · 4 faculty' },
-  { name: 'Aditya Engineering College (AEC)', count: 25, detail: '25 students' },
-  { name: 'Aditya College of Pharmacy', count: 1, detail: '1 faculty' },
 ];

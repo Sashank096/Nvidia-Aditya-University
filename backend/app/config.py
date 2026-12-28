@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     PUBLIC_REGISTRATION_URL: str = "http://localhost:5173/register"
     APP_PUBLIC_URL: str = "https://nvidia-aditya-university.vercel.app"
     UPLOAD_DIR: str = "uploads"
+    SUPABASE_URL: str = ""
+    SUPABASE_SERVICE_ROLE_KEY: str = ""
+    SUPABASE_STORAGE_BUCKET: str = "coe-media"
     APP_ENV: str = "development"
     ENFORCE_OUTLOOK_IN_EMAIL: bool = True
     ALLOWED_OUTLOOK_IN_DOMAINS: str = "adityauniversity.in"

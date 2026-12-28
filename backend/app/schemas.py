@@ -1,5 +1,5 @@
 from pydantic import BaseModel, EmailStr, Field, ConfigDict
-from typing import Optional
+from typing import Literal, Optional
 class Register(BaseModel):
     full_name:str=Field(min_length=2,max_length=140); institutional_id:str=Field(min_length=2,max_length=60)
     email:EmailStr; phone:str=Field(min_length=10,max_length=20); department:str
@@ -54,4 +54,15 @@ class MediaUpdateIn(BaseModel):
     description:Optional[str]=None
     category:Optional[str]=None
     is_published:Optional[bool]=None
+class MediaUploadSignIn(BaseModel):
+    filename:str=Field(min_length=1,max_length=255)
+    content_type:Optional[str]=Field(default=None,max_length=100)
+    size:int=Field(gt=0,le=157286400)
+class MediaUploadCompleteIn(BaseModel):
+    title:str=Field(min_length=1,max_length=180)
+    description:Optional[str]=None
+    category:str=Field(default="Centre Video",max_length=80)
+    storage_key:str=Field(min_length=1,max_length=255)
+    size:int=Field(gt=0,le=157286400)
+    is_published:bool=True
 

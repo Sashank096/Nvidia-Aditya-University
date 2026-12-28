@@ -2,7 +2,7 @@ import os, re, uuid, mimetypes
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Form, Request
-from fastapi.responses import StreamingResponse, Response, JSONResponse
+from fastapi.responses import StreamingResponse, Response, JSONResponse, RedirectResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from typing import Optional
@@ -25,6 +25,7 @@ from ..services.applications import (
     app_out,
     create_application_for_user,
 )
+from ..services import supabase_storage
 
 router=APIRouter()
 
@@ -61,7 +62,7 @@ def project_out(p):
 def activity_out(a, count=0, registered=False):
     return {"id":a.id,"title":a.title,"description":a.description,"category":a.category,"activity_date":a.activity_date,"activity_time":a.activity_time,"venue":a.venue,"organizer":a.organizer,"eligibility":a.eligibility,"deadline":a.deadline,"max_participants":a.max_participants,"status":a.status,"registrations":count,"is_registered":registered}
 def media_out(m: MediaItem):
-    url = f"/api/media/{m.id}/stream" if m.source_kind == "upload" else (m.external_url or "")
+    url = (m.external_url or f"/api/media/{m.id}/stream") if m.source_kind == "upload" else (m.external_url or "")
     return {"id":m.id,"title":m.title,"description":m.description or "","media_type":m.media_type,"source_kind":m.source_kind,"category":m.category or "Centre Showcase","mime_type":m.mime_type,"file_size":m.file_size,"url":url,"external_url":m.external_url,"is_published":m.is_published,"created_at":m.created_at}
 
 def _build_ref_steps(kind: str, status: str, created_at, remarks: str):
@@ -76,7 +77,20 @@ def _build_ref_steps(kind: str, status: str, created_at, remarks: str):
 
 @router.get("/public/showcase")
 def public_showcase(db:Session=Depends(get_db)):
-    approved_users = db.query(User).filter(User.is_active==True, User.is_approved==True).count()
+    member_roles = ("Student", "Research Scholar", "Faculty")
+    role_counts = dict(
+        db.query(User.role, func.count(User.id))
+        .filter(
+            User.is_active == True,
+            User.is_approved == True,
+            User.role.in_(member_roles),
+        )
+        .group_by(User.role)
+        .all()
+    )
+    approved_students = role_counts.get("Student", 0) + role_counts.get("Research Scholar", 0)
+    approved_faculty = role_counts.get("Faculty", 0)
+    approved_users = approved_students + approved_faculty
     projects_q = db.query(Project).order_by(Project.id.desc()).all()
     acts_q = db.query(Activity).filter(Activity.status=="Published").order_by(Activity.id.desc()).all()
     anns_q = db.query(Announcement).filter(Announcement.is_published==True, Announcement.target_role=="All").order_by(Announcement.id.desc()).limit(10).all()
@@ -88,6 +102,8 @@ def public_showcase(db:Session=Depends(get_db)):
     return {
         "stats":{
             "total_users":approved_users,
+            "total_students":approved_students,
+            "total_faculty":approved_faculty,
             "total_projects":len(projects_q),
             "total_activities":len(acts_q),
             "total_videos":sum(1 for m in media_q if m.media_type=="video"),
@@ -603,6 +619,35 @@ def list_media(db:Session=Depends(get_db), u:User=Depends(current_user)):
         q = q.filter(MediaItem.is_published == True)
     return [media_out(m) for m in q.order_by(MediaItem.id.desc()).all()]
 
+def _media_upload_type(filename: str):
+    ext = Path(filename).suffix.lower()
+    if ext in VIDEO_EXTS:
+        return ext, "video", mimetypes.types_map.get(ext, "video/mp4")
+    if ext in IMAGE_EXTS:
+        return ext, "image", mimetypes.types_map.get(ext, "image/jpeg")
+    raise HTTPException(400, "Unsupported format. Upload MP4/WebM/MOV videos or JPG/PNG/WebP images.")
+
+@router.post("/media/upload/sign")
+def sign_media_upload(data:MediaUploadSignIn, u:User=Depends(roles("Admin"))):
+    ext, media_type, default_mime = _media_upload_type(data.filename)
+    if not supabase_storage.is_configured():
+        if os.environ.get("VERCEL"):
+            raise HTTPException(503, "Persistent media storage is not configured. Set up the Supabase Storage bucket and backend credentials.")
+        return {"storage_mode":"local"}
+
+    object_key = f"media/{uuid.uuid4().hex}{ext}"
+    try:
+        upload_url = supabase_storage.create_signed_upload_url(object_key)
+    except supabase_storage.SupabaseStorageError as exc:
+        raise HTTPException(502, "Could not prepare the Supabase Storage upload.") from exc
+    return {
+        "storage_mode":"supabase",
+        "storage_key":object_key,
+        "upload_url":upload_url,
+        "media_type":media_type,
+        "mime_type":data.content_type or default_mime,
+    }
+
 @router.post("/media/upload")
 def upload_media(
     file: UploadFile = File(...),
@@ -613,15 +658,9 @@ def upload_media(
     db: Session = Depends(get_db),
     u: User = Depends(roles("Admin")),
 ):
-    ext = Path(file.filename or "").suffix.lower()
-    if ext in VIDEO_EXTS:
-        media_type = "video"
-        default_mime = mimetypes.types_map.get(ext, "video/mp4")
-    elif ext in IMAGE_EXTS:
-        media_type = "image"
-        default_mime = mimetypes.types_map.get(ext, "image/jpeg")
-    else:
-        raise HTTPException(400, "Unsupported format. Upload MP4/WebM/MOV videos or JPG/PNG/WebP images.")
+    if os.environ.get("VERCEL"):
+        raise HTTPException(503, "Production uploads must use the persistent Supabase Storage upload flow.")
+    ext, media_type, default_mime = _media_upload_type(file.filename or "")
 
     upload_dir = get_upload_dir()
     safe_name = f"{uuid.uuid4().hex}{ext}"
@@ -655,6 +694,42 @@ def upload_media(
         mime_type=mime,
         file_size=total,
         is_published=is_published,
+        uploaded_by=u.id,
+    )
+    db.add(item); db.flush()
+    db.add(AuditLog(actor_id=u.id,action="media_upload",entity="media",entity_id=item.id,detail=f"{media_type}: {item.title}"))
+    db.commit(); db.refresh(item)
+    return media_out(item)
+
+@router.post("/media/upload/complete")
+def complete_media_upload(
+    data:MediaUploadCompleteIn,
+    db:Session=Depends(get_db),
+    u:User=Depends(roles("Admin")),
+):
+    if not supabase_storage.is_configured():
+        raise HTTPException(503, "Persistent media storage is not configured.")
+    ext = Path(data.storage_key).suffix.lower()
+    _, media_type, default_mime = _media_upload_type(f"upload{ext}")
+    if not re.fullmatch(rf"media/[0-9a-f]{{32}}{re.escape(ext)}", data.storage_key):
+        raise HTTPException(400, "Invalid media storage key.")
+    try:
+        supabase_storage.verify_object(data.storage_key, data.size)
+        public_url = supabase_storage.public_object_url(data.storage_key)
+    except supabase_storage.SupabaseStorageError as exc:
+        raise HTTPException(502, "Could not verify the uploaded file in Supabase Storage.") from exc
+
+    item = MediaItem(
+        title=data.title.strip()[:180],
+        description=(data.description or "").strip(),
+        media_type=media_type,
+        source_kind="upload",
+        category=data.category.strip() or "Centre Video",
+        file_name=data.storage_key,
+        mime_type=default_mime,
+        file_size=data.size,
+        external_url=public_url,
+        is_published=data.is_published,
         uploaded_by=u.id,
     )
     db.add(item); db.flush()
@@ -698,10 +773,16 @@ def delete_media(mid:int, db:Session=Depends(get_db), u:User=Depends(roles("Admi
     item = db.query(MediaItem).get(mid)
     if not item: raise HTTPException(404, "Media item not found")
     if item.source_kind == "upload" and item.file_name:
-        upload_dir = get_upload_dir()
-        target = (upload_dir / item.file_name).resolve()
-        if target.is_relative_to(upload_dir) and target.exists():
-            target.unlink()
+        if item.external_url and item.file_name.startswith("media/"):
+            try:
+                supabase_storage.delete_object(item.file_name)
+            except supabase_storage.SupabaseStorageError as exc:
+                raise HTTPException(502, "Could not delete the file from Supabase Storage.") from exc
+        else:
+            upload_dir = get_upload_dir()
+            target = (upload_dir / item.file_name).resolve()
+            if target.is_relative_to(upload_dir) and target.exists():
+                target.unlink()
     db.add(AuditLog(actor_id=u.id,action="media_delete",entity="media",entity_id=mid,detail=item.title))
     db.delete(item); db.commit()
     return {"message":"Media deleted"}
@@ -723,6 +804,9 @@ def stream_media(mid:int, request:Request, db:Session=Depends(get_db)):
                 allowed = False
         if not allowed:
             raise HTTPException(404, "Media not found")
+
+    if item.external_url and item.file_name.startswith("media/"):
+        return RedirectResponse(item.external_url)
 
     upload_dir = get_upload_dir()
     path = (upload_dir / item.file_name).resolve()

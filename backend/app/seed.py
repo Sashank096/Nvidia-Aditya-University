@@ -2,7 +2,7 @@
 import os
 from datetime import datetime, timezone
 from .database import ensure_schema, SessionLocal
-from .models import User, ProgrammeApplication
+from .models import User, ProgrammeApplication, ApplicationTimeline
 from .security import hash_password
 from .services.applications import create_application_for_user
 
@@ -64,25 +64,38 @@ def seed_local_accounts():
     with SessionLocal() as db:
         created = []
         now = datetime.now(timezone.utc)
-        if os.environ.get("VERCEL"):
+        is_vercel = bool(os.environ.get("VERCEL"))
+        if is_vercel:
             test_users = db.query(User).filter(
                 User.email.in_(["student@adityauniversity.in", "faculty@adityauniversity.in"])
             ).all()
             for test_user in test_users:
-                db.query(ProgrammeApplication).filter_by(user_id=test_user.id).delete(
-                    synchronize_session=False
-                )
-                db.delete(test_user)
+                application_ids = [
+                    application_id
+                    for (application_id,) in db.query(ProgrammeApplication.id)
+                    .filter_by(user_id=test_user.id)
+                    .all()
+                ]
+                if application_ids:
+                    db.query(ApplicationTimeline).filter(
+                        ApplicationTimeline.application_pk.in_(application_ids)
+                    ).delete(synchronize_session=False)
+                    db.query(ProgrammeApplication).filter(
+                        ProgrammeApplication.id.in_(application_ids)
+                    ).delete(synchronize_session=False)
+                test_user.is_active = False
+                test_user.is_approved = False
             db.commit()
-        old_fixed_admin = db.query(User).filter(
-            (User.email == "25b11aia75@adityauniversity.in") |
-            (User.institutional_id == "ADMIN")
-        ).first()
-        if old_fixed_admin and old_fixed_admin.email not in (PRIMARY_ADMIN_EMAIL, SECONDARY_ADMIN_EMAIL):
-            db.delete(old_fixed_admin)
-            db.commit()
+        else:
+            old_fixed_admin = db.query(User).filter(
+                (User.email == "25b11aia75@adityauniversity.in") |
+                (User.institutional_id == "ADMIN")
+            ).first()
+            if old_fixed_admin and old_fixed_admin.email not in (PRIMARY_ADMIN_EMAIL, SECONDARY_ADMIN_EMAIL):
+                db.delete(old_fixed_admin)
+                db.commit()
         for acc in LOCAL_DEV_ACCOUNTS:
-            if os.environ.get("VERCEL") and acc["role"] != "Admin":
+            if is_vercel and acc["role"] != "Admin":
                 continue
             exists = (
                 db.query(User)
