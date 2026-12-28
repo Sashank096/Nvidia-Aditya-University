@@ -386,6 +386,34 @@ function Overview({
   );
 }
 
+function uploadToSignedStorage(
+  uploadUrl: string,
+  file: File,
+  mimeType: string,
+  onProgress: (progress: number) => void
+) {
+  return new Promise<void>((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open('PUT', uploadUrl);
+    request.setRequestHeader('Content-Type', mimeType);
+    request.setRequestHeader('x-upsert', 'false');
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable) {
+        onProgress(Math.round((event.loaded * 100) / event.total));
+      }
+    };
+    request.onload = () => {
+      if (request.status >= 200 && request.status < 300) {
+        resolve();
+      } else {
+        reject(new Error(`Supabase Storage upload failed (HTTP ${request.status}).`));
+      }
+    };
+    request.onerror = () => reject(new Error('Could not connect to Supabase Storage during upload.'));
+    request.send(file);
+  });
+}
+
 function AdminMediaStudio({
   media,
   refresh,
@@ -404,6 +432,14 @@ function AdminMediaStudio({
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const featuredMedia = media
+    .filter(
+      (item) =>
+        item.is_published &&
+        item.media_type === 'video' &&
+        item.category.trim().toLowerCase() === 'centre video'
+    )
+    .sort((a, b) => (Date.parse(b.created_at || '') || 0) - (Date.parse(a.created_at || '') || 0))[0];
 
   async function handleFileUpload(e: FormEvent) {
     e.preventDefault();
@@ -412,27 +448,62 @@ function AdminMediaStudio({
     setErr('');
     setMsg('');
     setProgress(0);
-    const fd = new FormData();
-    fd.append('file', file);
-    fd.append('title', title || file.name);
-    fd.append('description', description);
-    fd.append('category', category);
-    fd.append('is_published', 'true');
     try {
-      await api.post('/media/upload', fd, {
-        onUploadProgress: (ev) => {
-          if (ev.total) {
-            setProgress(Math.round((ev.loaded * 100) / ev.total));
-          }
-        },
-      });
-      setMsg('Uploaded and published to the public & student showcase.');
+      const uploadSession = (
+        await api.post<{
+          storage_mode: 'local' | 'supabase';
+          upload_url?: string;
+          storage_key?: string;
+          mime_type?: string;
+        }>('/media/upload/sign', {
+          filename: file.name,
+          content_type: file.type,
+          size: file.size,
+        })
+      ).data;
+
+      if (uploadSession.storage_mode === 'supabase') {
+        if (!uploadSession.upload_url || !uploadSession.storage_key || !uploadSession.mime_type) {
+          throw new Error('The storage service returned an incomplete upload session.');
+        }
+        await uploadToSignedStorage(
+          uploadSession.upload_url,
+          file,
+          uploadSession.mime_type,
+          setProgress
+        );
+        await api.post('/media/upload/complete', {
+          title: title || file.name,
+          description,
+          category,
+          storage_key: uploadSession.storage_key,
+          size: file.size,
+          is_published: true,
+        });
+      } else {
+        const fd = new FormData();
+        fd.append('file', file);
+        fd.append('title', title || file.name);
+        fd.append('description', description);
+        fd.append('category', category);
+        fd.append('is_published', 'true');
+        await api.post('/media/upload', fd, {
+          onUploadProgress: (ev) => {
+            if (ev.total) setProgress(Math.round((ev.loaded * 100) / ev.total));
+          },
+        });
+      }
+      setMsg(
+        category === 'Centre Video'
+          ? 'Uploaded and published. This is now the homepage hero video.'
+          : 'Uploaded and published to the public & student showcase.'
+      );
       setFile(null);
       setTitle('');
       setDescription('');
       refresh();
     } catch (x: any) {
-      setErr(x.response?.data?.detail || 'Upload failed');
+      setErr(x.response?.data?.detail || x.message || 'Upload failed');
     } finally {
       setBusy(false);
     }
@@ -482,8 +553,8 @@ function AdminMediaStudio({
           <div>
             <h3>Upload Videos &amp; Campus Photos</h3>
             <p className="muted">
-              Uploaded MP4/WebM/MOV videos (up to 150 MB) and JPG/PNG/WebP photos stream directly on
-              the public homepage and Student Portal.
+              Upload MP4/WebM/MOV videos (up to 150 MB) and JPG/PNG/WebP photos. The newest published
+              video in the Centre Video category becomes the homepage hero video.
             </p>
           </div>
           <div className="mode-tabs inline-tabs">
@@ -511,7 +582,7 @@ function AdminMediaStudio({
               <input
                 type="file"
                 required
-                accept="video/mp4,video/webm,video/quicktime,image/*"
+                accept=".mp4,.webm,.mov,.m4v,.jpg,.jpeg,.png,.webp"
                 onChange={(e) => {
                   const f = e.target.files?.[0] || null;
                   setFile(f);
@@ -531,7 +602,7 @@ function AdminMediaStudio({
             <label>
               Category
               <select value={category} onChange={(e) => setCategory(e.target.value)}>
-                <option>Centre Video</option>
+                <option value="Centre Video">Centre Video (Homepage Hero)</option>
                 <option>Workshop Recording</option>
                 <option>DGX B200 Hardware</option>
                 <option>Campus Lab</option>
@@ -559,7 +630,12 @@ function AdminMediaStudio({
             {msg && <p className="success full">{msg}</p>}
             <div className="full">
               <button className="primary" disabled={!file || busy}>
-                <UploadCloud size={15} /> {busy ? 'Uploading...' : 'Upload & Publish'}
+                <UploadCloud size={15} />{' '}
+                {busy
+                  ? 'Uploading...'
+                  : category === 'Centre Video'
+                    ? 'Upload Homepage Video'
+                    : 'Upload & Publish'}
               </button>
             </div>
           </form>
@@ -632,6 +708,7 @@ function AdminMediaStudio({
             </div>
             <div className="card-row" style={{ marginTop: 12 }}>
               <span className="badge">{m.category}</span>
+              {m.id === featuredMedia?.id && <span className="badge">Homepage Hero</span>}
               <span className="muted">{m.media_type.toUpperCase()}</span>
             </div>
             <h3 style={{ marginTop: 8 }}>{m.title}</h3>

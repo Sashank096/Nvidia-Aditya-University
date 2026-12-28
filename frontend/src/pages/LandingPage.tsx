@@ -26,7 +26,6 @@ import { trackApplication } from '../services/coeService';
 import { fetchPublicShowcase } from '../services/portalDataService';
 import {
   COMPLETED_WORKSHOPS,
-  DEPARTMENT_COHORTS,
   DGX_B200_SPECS,
   GPU_ALLOCATION,
   HERO_METRICS,
@@ -41,6 +40,8 @@ import type { AuthUser, ProgrammeApplication } from '../types/coe';
 type ShowcasePayload = {
   stats: {
     total_users: number;
+    total_students: number;
+    total_faculty: number;
     total_projects: number;
     total_activities: number;
     total_videos: number;
@@ -63,8 +64,31 @@ const FALLBACK_GALLERY: MediaItem[] = [
   { id: 107, title: 'Faculty & Research Team Collaboration', category: 'Campus Lab', url: '/media/lab-team.png', media_type: 'image', source_kind: 'external', description: 'Faculty mentors collaborating on accelerated AI projects.', is_published: true },
 ];
 
-function FeaturedVideoPreview({ item }: { item: MediaItem }) {
-  const [playing, setPlaying] = useState(false);
+const SUPPLIED_WORKSHOP_GALLERY: MediaItem[] = [
+  { id: 109, title: 'NVIDIA DLI Fundamentals of Deep Learning — Lab Session', category: 'NVIDIA DLI Workshop', url: '/media/nvidia-dli-workshop-01.jpeg', media_type: 'image', source_kind: 'external', description: 'Participants work through hands-on deep learning activities with an instructor.', is_published: true },
+  { id: 110, title: 'NVIDIA DLI Workshop — Instructor Demonstration', category: 'NVIDIA DLI Workshop', url: '/media/nvidia-dli-workshop-02.jpeg', media_type: 'image', source_kind: 'external', description: 'Instructor-led demonstration during the Fundamentals of Deep Learning programme.', is_published: true },
+  { id: 111, title: 'NVIDIA DLI Workshop — Guest Session', category: 'NVIDIA DLI Workshop', url: '/media/nvidia-dli-workshop-03.jpeg', media_type: 'image', source_kind: 'external', description: 'A guest speaker shares insights with the workshop cohort.', is_published: true },
+  { id: 112, title: 'Deep Learning Workshop — Practical Walkthrough', category: 'NVIDIA DLI Workshop', url: '/media/nvidia-dli-workshop-04.jpeg', media_type: 'image', source_kind: 'external', description: 'A practical walkthrough of deep learning concepts and tools.', is_published: true },
+  { id: 113, title: 'NVIDIA DLI Training — Participant Cohort', category: 'NVIDIA DLI Workshop', url: '/media/nvidia-dli-workshop-05.jpeg', media_type: 'image', source_kind: 'external', description: 'Students and faculty gather after the NVIDIA DLI training programme.', is_published: true },
+  { id: 114, title: 'NVIDIA DLI Workshop — Recognition Session', category: 'NVIDIA DLI Workshop', url: '/media/nvidia-dli-workshop-06.jpeg', media_type: 'image', source_kind: 'external', description: 'Faculty and resource persons mark the completion of the training session.', is_published: true },
+  { id: 115, title: 'Deep Learning Workshop — Faculty Talk', category: 'NVIDIA DLI Workshop', url: '/media/nvidia-dli-workshop-07.jpeg', media_type: 'image', source_kind: 'external', description: 'A faculty speaker presents during the NVIDIA DLI workshop.', is_published: true },
+  { id: 116, title: 'NVIDIA DLI Workshop — Interactive Session', category: 'NVIDIA DLI Workshop', url: '/media/nvidia-dli-workshop-08.jpeg', media_type: 'image', source_kind: 'external', description: 'An interactive instructor session with students and faculty.', is_published: true },
+];
+
+const FALLBACK_CENTRE_VIDEO: MediaItem = {
+  id: 108,
+  title: 'NVIDIA DGX B200 — The Foundation for Your AI Centre of Excellence',
+  category: 'Centre Video',
+  url: 'https://www.youtube.com/watch?v=y3RMZnkRl2A',
+  external_url: 'https://www.youtube.com/watch?v=y3RMZnkRl2A',
+  media_type: 'video',
+  source_kind: 'external',
+  description: 'Official overview of the 8-GPU NVIDIA Blackwell DGX B200 architecture.',
+  is_published: true,
+};
+
+function FeaturedVideoPreview({ item, autoPlay = false }: { item: MediaItem; autoPlay?: boolean }) {
+  const [playing, setPlaying] = useState(autoPlay);
   const embedUrl = getEmbedUrl(item.external_url || item.url);
   const videoId = embedUrl?.match(/youtube\.com\/embed\/([^/?]+)/)?.[1];
   const privacyEmbedUrl = videoId
@@ -108,6 +132,77 @@ function FeaturedVideoPreview({ item }: { item: MediaItem }) {
   );
 }
 
+function AnimatedMetricValue({ value, className }: { value: string; className?: string }) {
+  const valueRef = useRef<HTMLElement>(null);
+  const [displayValue, setDisplayValue] = useState(() => {
+    return value.replace(/\d[\d,]*(?:\.\d+)?/g, (number) => {
+      const decimals = number.split('.')[1]?.length || 0;
+      return decimals
+        ? `0.${'0'.repeat(decimals)}`
+        : /^0\d/.test(number)
+          ? '0'.repeat(number.length)
+          : '0';
+    });
+  });
+
+  useEffect(() => {
+    const node = valueRef.current;
+    const numbers = value.match(/\d[\d,]*(?:\.\d+)?/g) || [];
+    if (!numbers.length || !node) {
+      setDisplayValue(value);
+      return;
+    }
+
+    const format = (progress: number) => {
+      return value.replace(/\d[\d,]*(?:\.\d+)?/g, (rawNumber) => {
+        const target = Number(rawNumber.replace(/,/g, ''));
+        const decimals = rawNumber.split('.')[1]?.length || 0;
+        const preserveLeadingZero = decimals === 0 && /^0\d/.test(rawNumber);
+        const rounded = (target * progress).toFixed(decimals);
+        const formatted = rawNumber.includes(',')
+          ? Number(rounded).toLocaleString('en-US', {
+              minimumFractionDigits: decimals,
+              maximumFractionDigits: decimals,
+            })
+          : rounded;
+        return preserveLeadingZero ? formatted.padStart(rawNumber.length, '0') : formatted;
+      });
+    };
+    setDisplayValue(format(0));
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion || typeof IntersectionObserver === 'undefined') {
+      setDisplayValue(value);
+      return;
+    }
+
+    let frame = 0;
+    let startTime = 0;
+    const duration = 1100;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return;
+        observer.disconnect();
+        const animate = (time: number) => {
+          if (!startTime) startTime = time;
+          const progress = Math.min((time - startTime) / duration, 1);
+          const eased = 1 - (1 - progress) ** 3;
+          setDisplayValue(format(eased));
+          if (progress < 1) frame = requestAnimationFrame(animate);
+        };
+        frame = requestAnimationFrame(animate);
+      },
+      { threshold: 0.45 }
+    );
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [value]);
+
+  return <strong ref={valueRef} className={className} aria-label={value}>{displayValue}</strong>;
+}
+
 export default function LandingPage({
   user,
   dark,
@@ -120,7 +215,12 @@ export default function LandingPage({
   onLogout: () => void;
 }) {
   const [showcase, setShowcase] = useState<ShowcasePayload | null>(null);
+  const [showcaseError, setShowcaseError] = useState(false);
   const photoRailRef = useRef<HTMLDivElement>(null);
+  const photoRailPauseUntilRef = useRef(0);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(
+    () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
   const [selectedDomain, setSelectedDomain] = useState<string>('All');
   const [projectSearch, setProjectSearch] = useState('');
   const [activeMedia, setActiveMedia] = useState<MediaItem | null>(null);
@@ -132,20 +232,96 @@ export default function LandingPage({
   const nav = useNavigate();
 
   useEffect(() => {
-    fetchPublicShowcase()
-      .then((data) => setShowcase(data))
-      .catch(() => {});
+    let mounted = true;
+    const loadShowcase = () => {
+      fetchPublicShowcase()
+        .then((data) => {
+          if (!mounted) return;
+          setShowcase(data);
+          setShowcaseError(false);
+        })
+        .catch((error) => {
+          if (!mounted) return;
+          console.error('Unable to load public portal metrics and media.', error);
+          setShowcaseError(true);
+        });
+    };
+
+    loadShowcase();
+    const refreshInterval = window.setInterval(loadShowcase, 60_000);
+    return () => {
+      mounted = false;
+      window.clearInterval(refreshInterval);
+    };
+  }, []);
+
+  useEffect(() => {
+    const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const updateMotionPreference = () => setPrefersReducedMotion(motionPreference.matches);
+    motionPreference.addEventListener('change', updateMotionPreference);
+    return () => motionPreference.removeEventListener('change', updateMotionPreference);
   }, []);
 
   const videos = useMemo(
-    () => (showcase?.media || []).filter((m) => m.media_type === 'video'),
+    () =>
+      (showcase?.media || [])
+        .filter((m) => m.media_type === 'video')
+        .sort((a, b) => (Date.parse(b.created_at || '') || 0) - (Date.parse(a.created_at || '') || 0)),
     [showcase]
   );
+  const featuredVideo =
+    videos.find((video) => video.category?.trim().toLowerCase() === 'centre video') ||
+    videos[0] ||
+    FALLBACK_CENTRE_VIDEO;
 
   const photos = useMemo(() => {
     const live = (showcase?.media || []).filter((m) => m.media_type === 'image');
-    return live.length > 0 ? live : FALLBACK_GALLERY;
+    return [
+      ...SUPPLIED_WORKSHOP_GALLERY,
+      ...(live.length > 0 ? live : FALLBACK_GALLERY),
+    ];
   }, [showcase]);
+
+  useEffect(() => {
+    const rail = photoRailRef.current;
+    if (!rail || prefersReducedMotion) return;
+    const firstGroup = rail.querySelector<HTMLElement>('.photo-rail-group');
+    if (!firstGroup) return;
+
+    let frameId = 0;
+    let previousTime = 0;
+    const pauseForInteraction = () => {
+      photoRailPauseUntilRef.current = performance.now() + 2500;
+    };
+    const movePhotos = (time: number) => {
+      const elapsed = previousTime ? Math.min(time - previousTime, 64) : 0;
+      previousTime = time;
+
+      const loopWidth = firstGroup.offsetWidth;
+      const paused =
+        document.hidden ||
+        rail.matches(':hover') ||
+        rail.contains(document.activeElement) ||
+        performance.now() < photoRailPauseUntilRef.current;
+
+      if (!paused && loopWidth > 0) {
+        rail.scrollLeft += elapsed * 0.07;
+      }
+      if (loopWidth > 0 && rail.scrollLeft >= loopWidth) {
+        rail.scrollLeft %= loopWidth;
+      }
+      frameId = window.requestAnimationFrame(movePhotos);
+    };
+
+    rail.addEventListener('pointerdown', pauseForInteraction, { passive: true });
+    rail.addEventListener('wheel', pauseForInteraction, { passive: true });
+    frameId = window.requestAnimationFrame(movePhotos);
+    return () => {
+      window.cancelAnimationFrame(frameId);
+      rail.removeEventListener('pointerdown', pauseForInteraction);
+      rail.removeEventListener('wheel', pauseForInteraction);
+    };
+  }, [prefersReducedMotion, photos.length]);
 
   const combinedProjects = useMemo(() => {
     const live = (showcase?.projects || []).map((p) => ({ ...p, live: true }));
@@ -190,6 +366,7 @@ export default function LandingPage({
   function scrollPhotoRail(direction: -1 | 1) {
     const rail = photoRailRef.current;
     if (!rail) return;
+    photoRailPauseUntilRef.current = performance.now() + 2500;
     rail.scrollBy({
       left: direction * rail.clientWidth * 0.82,
       behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
@@ -248,7 +425,7 @@ export default function LandingPage({
               <Link to="/login?mode=admin" className="pill-btn ghost hide-sm">
                 Admin
               </Link>
-              <Link to="/login" className="pill-btn ghost">
+              <Link to="/login" className="pill-btn ghost hide-sm">
                 Existing Account Sign In
               </Link>
               <Link to="/register" className="pill-btn light">
@@ -264,7 +441,50 @@ export default function LandingPage({
         <div className="hero-glow" aria-hidden="true" />
         <div className="hero-grid-lines" aria-hidden="true" />
 
-        <div className="hero-inner">
+        <div className="hero-light-layout">
+          <div className="hero-light-video">
+            <FeaturedVideoPreview item={featuredVideo} />
+          </div>
+          <div className="hero-light-caption">
+            <div className="mono-eyebrow">CENTRE FOR AI &amp; HIGH-PERFORMANCE COMPUTING</div>
+            <h1 className="hero-light-title">
+              NVIDIA POWERED <span>AI LAB</span>
+            </h1>
+            <h2 className="hero-light-tagline">
+              Building what&apos;s next. <span>Compute everywhere.</span>
+            </h2>
+            <p className="hero-light-subtitle">
+              Aditya University proudly establishes the first Centre for Artificial Intelligence in
+              collaboration with NVIDIA, a global leader in AI and GPU-accelerated computing.
+            </p>
+            <p className="hero-light-subtitle">
+              This world-class facility is powered by the cutting-edge NVIDIA DGX B200 AI
+              supercomputer, featuring 8 GPUs and 1.4 TB of GPU memory, designed to push the
+              boundaries of research, innovation, and real-world problem-solving. The Centre serves
+              as a technological powerhouse for students, researchers, and faculty, enabling them
+              to work on advanced AI models, deep learning, data analytics, and scientific
+              simulations at unparalleled speeds.
+            </p>
+            <div className="hero-cta-row">
+              {user ? (
+                <Link to="/portal" className="pill-btn light lg">
+                  Open {user.role === 'Admin' ? 'Admin Console' : 'My Workspace'} <ArrowUpRight size={16} />
+                </Link>
+              ) : (
+                <>
+                  <Link to="/register" className="pill-btn light lg">
+                    Request Access <ArrowUpRight size={16} />
+                  </Link>
+                  <Link to="/login" className="pill-btn ghost lg">
+                    Existing Account Sign In
+                  </Link>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="hero-inner hero-dark-layout">
           <div className="hero-co-badge">
             <PartnerLockup compact />
             <span className="co-divider" />
@@ -342,9 +562,30 @@ export default function LandingPage({
         <div className="metrics-strip">
           {HERO_METRICS.map((m) => (
             <div key={m.label} className="metric-card">
-              <strong>{m.value}</strong>
+              {m.value === null ? (
+                showcase ? (
+                  <AnimatedMetricValue value={String(showcase.stats.total_users)} />
+                ) : (
+                  <strong
+                    aria-live="polite"
+                    aria-label={
+                      showcaseError
+                        ? 'Live registration count unavailable'
+                        : 'Loading live registration count'
+                    }
+                  >
+                    {showcaseError ? '—' : '…'}
+                  </strong>
+                )
+              ) : (
+                <AnimatedMetricValue value={m.value} />
+              )}
               <span>{m.label}</span>
-              <small>{m.note}</small>
+              <small>
+                {m.value === null && showcaseError
+                  ? 'Live count unavailable'
+                  : m.note}
+              </small>
             </div>
           ))}
         </div>
@@ -352,7 +593,7 @@ export default function LandingPage({
           <div className="live-telemetry-bar">
             <span>LIVE PORTAL TELEMETRY</span>
             <span>·</span>
-            <b>{showcase.stats.total_users}</b> Approved Centre Users
+            <b>{showcase.stats.total_users}</b> Approved Registrations
             <span>·</span>
             <b>{showcase.stats.total_projects}</b> Live Portal Submissions
             <span>·</span>
@@ -361,11 +602,58 @@ export default function LandingPage({
         )}
       </section>
 
-      {/* 01 / THE CENTRE */}
+      {!dark && (
+        <section className="student-journey" aria-labelledby="student-journey-title">
+          <div className="student-journey-copy">
+            <div className="mono-eyebrow">FOR ADITYA STUDENTS, FACULTY &amp; RESEARCH SCHOLARS</div>
+            <h2 id="student-journey-title">
+              Take AI <span className="lime-text">beyond the classroom.</span>
+            </h2>
+            <p>
+              Apply for NVIDIA DLI workshops, faculty-guided projects, and coordinator-reviewed
+              access to DGX B200 computing.
+            </p>
+            <div className="student-journey-benefits">
+              <div><Sparkles size={18} /><span>NVIDIA DLI workshops</span></div>
+              <div><Users size={18} /><span>Faculty-guided projects</span></div>
+              <div><Cpu size={18} /><span>DGX B200 compute access</span></div>
+            </div>
+            <div className="student-journey-actions">
+              <Link to="/register" className="pill-btn light lg">
+                Apply for access <ArrowUpRight size={16} />
+              </Link>
+              <a href="#research" className="pill-btn ghost lg">Explore research</a>
+            </div>
+            <p className="student-journey-note">
+              Use your Aditya University email and institutional ID. Centre access requires
+              coordinator approval.
+            </p>
+          </div>
+
+          <div className="student-journey-proof">
+            <img
+              src="/media/nvidia-dli-workshop-05.jpeg"
+              alt="Aditya University students and faculty at an NVIDIA DLI deep learning workshop"
+              loading="lazy"
+            />
+            <div className="student-journey-credential">
+              <div>
+                <span className="mono-tag">FACULTY NVIDIA DLI CREDENTIAL</span>
+                <strong>Fundamentals of Deep Learning</strong>
+                <small>Certificate of Competency · Dr. Chandrasekhar Tadi · Jan 2026</small>
+              </div>
+              <a href="/docs/nvidia-dli-certificate.pdf" target="_blank" rel="noreferrer">
+                View certificate <ExternalLink size={14} />
+              </a>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* THE CENTRE */}
       <section id="centre" className="section-wrap">
         <div className="section-split">
           <div>
-            <div className="mono-index">01 / THE CENTRE</div>
             <div className="mono-eyebrow">RESEARCH. COMPUTE. CREATE.</div>
             <h2 className="section-title">
               Where ambitious ideas meet <span className="lime-text">compute.</span>
@@ -434,11 +722,10 @@ export default function LandingPage({
         </div>
       </section>
 
-      {/* 02 / COMPUTE INFRASTRUCTURE */}
+      {/* COMPUTE INFRASTRUCTURE */}
       <section id="infrastructure" className="section-wrap">
         <div className="section-split">
           <div>
-            <div className="mono-index">02 / COMPUTE INFRASTRUCTURE</div>
             <div className="mono-eyebrow">POWERING THE POSSIBLE</div>
             <h2 className="section-title">
               Meet the <span className="lime-text">DGX B200.</span>
@@ -482,7 +769,8 @@ export default function LandingPage({
             {DGX_B200_SPECS.map((s) => (
               <div key={s.label} className="spec-tile">
                 <div className="spec-val">
-                  {s.value} <span className="lime-text">{s.unit}</span>
+                  <AnimatedMetricValue value={s.value} />{' '}
+                  <span className="lime-text">{s.unit}</span>
                 </div>
                 <div className="spec-lbl">{s.label}</div>
               </div>
@@ -500,7 +788,9 @@ export default function LandingPage({
                 <div key={item.group} className="alloc-row">
                   <div className="alloc-head">
                     <span>{item.group}</span>
-                    <b>{item.gpus} ({item.pct}%)</b>
+                    <b>
+                      <AnimatedMetricValue value={`${item.gpus} (${item.pct}%)`} />
+                    </b>
                   </div>
                   <div className="dept-bar">
                     <div className="dept-bar-fill" style={{ width: `${item.pct}%` }} />
@@ -535,11 +825,10 @@ export default function LandingPage({
         </div>
       </section>
 
-      {/* 03 / RESEARCH & INNOVATION */}
+      {/* RESEARCH & INNOVATION */}
       <section id="research" className="section-wrap">
         <div className="section-split">
           <div>
-            <div className="mono-index">03 / RESEARCH &amp; INNOVATION</div>
             <div className="mono-eyebrow">IDEAS INTO IMPACT</div>
             <h2 className="section-title">
               Research without <span className="lime-text">boundaries.</span>
@@ -625,11 +914,10 @@ export default function LandingPage({
         )}
       </section>
 
-      {/* 04 / WORKSHOPS & ACTIVITIES + 2027 ROADMAP */}
+      {/* WORKSHOPS & ACTIVITIES */}
       <section id="workshops" className="section-wrap">
         <div className="section-split">
           <div>
-            <div className="mono-index">04 / WORKSHOPS &amp; ACTIVITIES</div>
             <div className="mono-eyebrow">LEARN · BUILD · SHARE · 424+ RECORDED PARTICIPATIONS</div>
             <h2 className="section-title">
               Learning in <span className="lime-text">action.</span>
@@ -703,9 +991,8 @@ export default function LandingPage({
         </div>
       </section>
 
-      {/* 05 / HACKATHONS & CHALLENGES */}
+      {/* HACKATHONS & CHALLENGES */}
       <section id="hackathons" className="section-wrap">
-        <div className="mono-index">05 / HACKATHONS &amp; CHALLENGES</div>
         <div className="hackathon-banner">
           <div className="hack-copy">
             <div className="mono-eyebrow">BUILD · EXPERIMENT · COMPETE</div>
@@ -742,34 +1029,56 @@ export default function LandingPage({
         )}
       </section>
 
-      {/* 06 / COMMUNITY & PARTICIPATION */}
+      {/* COMMUNITY & PARTICIPATION */}
       <section id="departments" className="section-wrap">
         <div className="section-split">
           <div>
-            <div className="mono-index">06 / COMMUNITY &amp; PARTICIPATION</div>
             <div className="mono-eyebrow">
-              {showcase?.stats.total_users || 0} APPROVED USERS · LIVE REGISTRATION COUNT
+              {showcase
+                ? `${showcase.stats.total_users} APPROVED MEMBERS · LIVE COUNT`
+                : showcaseError
+                  ? 'LIVE MEMBER COUNTS UNAVAILABLE'
+                  : 'LOADING LIVE MEMBER COUNTS'}
             </div>
             <h2 className="section-title">
               Research is a <span className="lime-text">team effort.</span>
             </h2>
           </div>
           <p className="section-lead">
-            Live approved-member breakdown across Aditya University departments and research domains.
+            Live counts of approved accounts. Research scholars are included with students.
           </p>
         </div>
 
-        <div className="four-col">
-          {DEPARTMENT_COHORTS.map((c) => {
-            const liveCount = showcase?.departments.find((d) => d.name === c.name)?.count || 0;
-            const pct = Math.max(8, Math.round((liveCount / Math.max(1, showcase?.stats.total_users || 1)) * 100));
+        <div className="community-count-grid">
+          {[
+            { label: 'Students', count: showcase?.stats.total_students },
+            { label: 'Faculty', count: showcase?.stats.total_faculty },
+          ].map(({ label, count }) => {
+            const countAvailable = typeof count === 'number';
+            const countUnavailable = showcaseError || Boolean(showcase && !countAvailable);
+            const displayedCount = countAvailable ? count : countUnavailable ? '—' : '…';
+            const share = showcase && countAvailable && showcase.stats.total_users > 0
+              ? Math.round((count / showcase.stats.total_users) * 100)
+              : 0;
             return (
-              <div key={c.name} className="glass-card dept-card">
-                <span className="dept-name">{c.name}</span>
-                <strong className="dept-count">{liveCount}</strong>
-                <small>{c.detail}</small>
-                <div className="dept-bar">
-                  <div className="dept-bar-fill" style={{ width: `${pct}%` }} />
+              <div key={label} className="glass-card community-count-card">
+                <span className="dept-name">{label}</span>
+                <div aria-live="polite">
+                  {countAvailable ? (
+                    <AnimatedMetricValue value={String(count)} className="dept-count" />
+                  ) : (
+                    <strong className="dept-count">{displayedCount}</strong>
+                  )}
+                </div>
+                <small>
+                  {countAvailable
+                    ? 'Active, approved accounts · live tracking'
+                    : countUnavailable
+                      ? 'Live count unavailable'
+                      : 'Loading live count'}
+                </small>
+                <div className="dept-bar" aria-hidden="true">
+                  <div className="dept-bar-fill" style={{ width: `${share}%` }} />
                 </div>
               </div>
             );
@@ -777,11 +1086,10 @@ export default function LandingPage({
         </div>
       </section>
 
-      {/* 07 / LIFE AT THE CENTRE — VIDEOS & IMAGES GALLERY */}
-      <section id="gallery" className="section-wrap">
+      {/* LIFE AT THE CENTRE — VIDEOS & IMAGES GALLERY */}
+      <section id="gallery" className="section-wrap gallery-section">
         <div className="section-split">
           <div>
-            <div className="mono-index">07 / LIFE AT THE CENTRE</div>
             <div className="mono-eyebrow">HARDWARE, LABS &amp; CENTRE VIDEOS</div>
             <h2 className="section-title">
               Ideas grow <span className="lime-text">together.</span>
@@ -825,7 +1133,11 @@ export default function LandingPage({
         )}
 
         <div className="gallery-rail-controls">
-          <span className="gallery-rail-hint">Scroll sideways to explore</span>
+          <span className="gallery-rail-hint">
+            {prefersReducedMotion
+              ? 'Scroll sideways to explore'
+              : 'Photos glide automatically · hover to pause'}
+          </span>
           <div className="gallery-rail-buttons">
             <button
               type="button"
@@ -850,32 +1162,46 @@ export default function LandingPage({
           className="photo-bento cinematic-rail"
           ref={photoRailRef}
           role="region"
-          aria-label="Centre photo gallery"
+          aria-label="Centre photo gallery. Hover or focus to pause the moving photos."
           tabIndex={0}
         >
-          {photos.map((img, i) => (
-            <button
-              key={img.id}
-              type="button"
-              className={`photo-tile ${i === 0 ? 'tall' : ''}`}
-              onClick={() => setActiveMedia(img)}
-            >
-              <img src={resolveMediaUrl(img.url)} alt={img.title} loading="lazy" />
-              <div className="photo-overlay">
-                <span>{img.category}</span>
-                <strong>{img.title}</strong>
-                <small>VIEW IMAGE ↗</small>
+          <div className="photo-rail-track">
+            {[false, true].map((duplicate) => (
+              <div
+                key={duplicate ? 'duplicate-photos' : 'photos'}
+                className="photo-rail-group"
+                aria-hidden={duplicate || undefined}
+              >
+                {photos.map((img, i) => (
+                  <button
+                    key={`${img.id}-${i}`}
+                    type="button"
+                    className={`photo-tile ${i === 0 ? 'tall' : ''}`}
+                    onClick={duplicate ? undefined : () => setActiveMedia(img)}
+                    tabIndex={duplicate ? -1 : undefined}
+                  >
+                    <img
+                      src={resolveMediaUrl(img.url)}
+                      alt={duplicate ? '' : img.title}
+                      loading="lazy"
+                    />
+                    <div className="photo-overlay">
+                      <span>{img.category}</span>
+                      <strong>{img.title}</strong>
+                      <small>VIEW IMAGE ↗</small>
+                    </div>
+                  </button>
+                ))}
               </div>
-            </button>
-          ))}
+            ))}
+          </div>
         </div>
       </section>
 
-      {/* 08 / ACCESS & OPPORTUNITIES */}
+      {/* ACCESS & OPPORTUNITIES */}
       <section id="access" className="section-wrap">
         <div className="access-shell">
           <div className="access-left">
-            <div className="mono-index">08 / ACCESS &amp; OPPORTUNITIES</div>
             <div className="mono-eyebrow">TAKE THE NEXT STEP</div>
             <h2 className="section-title">
               Make room for your <span className="lime-text">next idea.</span>
@@ -965,6 +1291,12 @@ export default function LandingPage({
       <footer className="pub-footer-simple">
         <div className="footer-brand">
           <PartnerLockup compact />
+          {!dark && (
+            <div className="footer-brand-copy">
+              <strong>NVIDIA Centre of Excellence</strong>
+              <span>AI &amp; High-Performance Computing</span>
+            </div>
+          )}
         </div>
         <div className="footer-address">
           <strong>Aditya Nagar, ADB Road, Surampalem</strong>
