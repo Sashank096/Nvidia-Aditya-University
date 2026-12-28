@@ -1,4 +1,4 @@
-# NVIDIA Centre of Excellence · Aditya University
+# NVIDIA Centre of Excellence·Aditya University
 
 Full-stack portal for the **NVIDIA Centre of Excellence (DGX B200) at Aditya University**, built with React + Vite + TypeScript, FastAPI, SQLAlchemy, and persistent dark/light themes.
 
