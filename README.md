@@ -3,7 +3,6 @@
 Full-stack portal for the **NVIDIA Centre of Excellence (DGX B200) at Aditya University**, built with React + Vite + TypeScript, FastAPI, SQLAlchemy, and persistent dark/light themes.
 
 ---
-
 ## Features
 - **Public Institutional Showcase (`/`, `/track`)**:
   - Official **NVIDIA × Aditya University** co-branding with dark-first UI and light mode support
