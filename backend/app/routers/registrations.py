@@ -58,3 +58,11 @@ def out(x): return {c.name:getattr(x,c.name) for c in x.__table__.columns}
 @router.get("")
 def listing(db:Session=Depends(get_db)):
     return {"records":[out(x) for x in db.query(Registrant).order_by(Registrant.id.desc())],"history":[out(x) for x in db.query(ImportLog).order_by(ImportLog.id.desc())]}
+
+@router.delete("/category/{category}")
+def delete_category(category:str,db:Session=Depends(get_db)):
+    if category not in ("Student","Faculty"):
+        raise HTTPException(400,"Category must be Student or Faculty")
+    deleted=db.query(Registrant).filter(Registrant.category==category).delete(synchronize_session=False)
+    db.commit()
+    return {"category":category,"deleted":deleted}

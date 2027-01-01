@@ -33,7 +33,7 @@ from app.models import (
     Project,
     User,
 )
-from app.routers.registrations import Registrant
+from app.routers.registrations import ImportLog, Registrant
 from app.security import hash_password
 
 c = TestClient(app)
@@ -145,6 +145,53 @@ def test_xlsx_registration_import_preview_does_not_commit():
     assert result["committed"] is False
     with SessionLocal() as db:
         assert db.query(Registrant).filter_by(email=sample_email).first() is None
+        db.query(User).filter_by(email=admin_email).delete(synchronize_session=False)
+        db.commit()
+
+
+def test_admin_can_clear_one_registration_category_without_erasing_history():
+    suffix = uuid.uuid4().hex
+    admin_email = f"registrant-admin-{suffix}@x.com"
+    import_filename = f"test-{suffix}.xlsx"
+    password = "Passw0rd-long"
+    with SessionLocal() as db:
+        db.add(
+            User(
+                full_name="Registrant Delete Test Admin",
+                institutional_id=f"REG-ADMIN-{suffix}",
+                email=admin_email,
+                phone="9999999999",
+                department="NVIDIA CoE",
+                role="Admin",
+                hashed_password=hash_password(password),
+                is_active=True,
+                is_approved=True,
+                email_verified=True,
+            )
+        )
+        db.add_all(
+            [
+                Registrant(category="Student", email=f"student-{suffix}@x.com", full_name="Test Student"),
+                Registrant(category="Faculty", email=f"faculty-{suffix}@x.com", full_name="Test Faculty"),
+                ImportLog(filename=import_filename, imported=2, duplicates=0, invalid=0, errors="[]"),
+            ]
+        )
+        db.commit()
+
+    assert c.delete("/api/registrations/category/Student").status_code == 401
+    login = c.post("/api/auth/login", json={"email": admin_email, "password": password})
+    assert login.status_code == 200
+    headers = {"Authorization": "Bearer " + login.json()["access_token"]}
+    deleted = c.delete("/api/registrations/category/Student", headers=headers)
+
+    assert deleted.status_code == 200
+    assert deleted.json() == {"category": "Student", "deleted": 1}
+    with SessionLocal() as db:
+        assert db.query(Registrant).filter_by(email=f"student-{suffix}@x.com").first() is None
+        assert db.query(Registrant).filter_by(email=f"faculty-{suffix}@x.com").first() is not None
+        assert db.query(ImportLog).filter_by(filename=import_filename).count() == 1
+        db.query(Registrant).filter(Registrant.email.in_([f"faculty-{suffix}@x.com"])).delete(synchronize_session=False)
+        db.query(ImportLog).filter_by(filename=import_filename).delete(synchronize_session=False)
         db.query(User).filter_by(email=admin_email).delete(synchronize_session=False)
         db.commit()
 
