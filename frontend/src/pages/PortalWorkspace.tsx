@@ -1208,12 +1208,31 @@ function Announcements({
 }) {
   const [open, setOpen] = useState(false);
   const [f, setF] = useState<any>({ target_role: 'All', is_published: true });
+  const [deletingId, setDeletingId] = useState<number | null>(null);
   async function submit(e: FormEvent) {
     e.preventDefault();
     await api.post('/announcements', f);
     setOpen(false);
     setF({ target_role: 'All', is_published: true });
     refresh();
+  }
+  async function remove(a: any) {
+    if (
+      !window.confirm(
+        `Permanently delete "${a.title}" from the public showcase and portal announcements? Existing notifications will remain.`
+      )
+    ) {
+      return;
+    }
+    setDeletingId(a.id);
+    try {
+      await api.delete(`/announcements/${a.id}`);
+      refresh();
+    } catch (error: any) {
+      window.alert(error.response?.data?.detail || 'Could not delete announcement.');
+    } finally {
+      setDeletingId(null);
+    }
   }
   return (
     <>
@@ -1266,6 +1285,17 @@ function Announcements({
           </div>
           <h3>{a.title}</h3>
           <p>{a.body}</p>
+          {admin && (
+            <div className="row-actions">
+              <button
+                className="danger small"
+                disabled={deletingId !== null}
+                onClick={() => remove(a)}
+              >
+                <Trash2 size={13} /> {deletingId === a.id ? 'Deleting…' : 'Delete'}
+              </button>
+            </div>
+          )}
         </div>
       ))}
       {!rows.length && <div className="empty">No announcements available.</div>}

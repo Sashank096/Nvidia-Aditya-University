@@ -23,6 +23,7 @@ from app.database import SessionLocal
 from app.models import (
     Activity,
     ActivityRegistration,
+    Announcement,
     ApplicationTimeline,
     AuditLog,
     GPUHistory,
@@ -194,6 +195,49 @@ def test_admin_can_clear_one_registration_category_without_erasing_history():
         db.query(ImportLog).filter_by(filename=import_filename).delete(synchronize_session=False)
         db.query(User).filter_by(email=admin_email).delete(synchronize_session=False)
         db.commit()
+
+
+def test_admin_can_delete_announcement_and_public_showcase_stops_listing_it():
+    suffix = uuid.uuid4().hex
+    admin_email = f"announcement-admin-{suffix}@x.com"
+    password = "Passw0rd-long"
+    title = f"Announcement Delete {suffix}"
+    with SessionLocal() as db:
+        admin = User(
+            full_name="Announcement Delete Test Admin",
+            institutional_id=f"ANN-ADMIN-{suffix}",
+            email=admin_email,
+            phone="9999999999",
+            department="NVIDIA CoE",
+            role="Admin",
+            hashed_password=hash_password(password),
+            is_active=True,
+            is_approved=True,
+            email_verified=True,
+        )
+        announcement = Announcement(
+            title=title,
+            body="Test announcement",
+            target_role="All",
+            is_published=True,
+        )
+        db.add_all([admin, announcement])
+        db.commit()
+        announcement_id = announcement.id
+
+    assert c.delete(f"/api/announcements/{announcement_id}").status_code == 401
+    login = c.post("/api/auth/login", json={"email": admin_email, "password": password})
+    assert login.status_code == 200
+    headers = {"Authorization": "Bearer " + login.json()["access_token"]}
+    deleted = c.delete(f"/api/announcements/{announcement_id}", headers=headers)
+
+    assert deleted.status_code == 200
+    with SessionLocal() as db:
+        assert db.get(Announcement, announcement_id) is None
+        db.query(User).filter_by(email=admin_email).delete(synchronize_session=False)
+        db.commit()
+    public_announcements = c.get("/api/public/showcase").json()["announcements"]
+    assert all(item["id"] != announcement_id for item in public_announcements)
 
 
 def test_outlook_in_otp_application_approval_and_media_flows():
