@@ -1314,19 +1314,180 @@ function UsersPanel({
   setSearch: (s: string) => void;
   refresh: () => void;
 }) {
+  const [showAdminForm, setShowAdminForm] = useState(false);
+  const [adminDraft, setAdminDraft] = useState({
+    full_name: '',
+    email: '',
+    phone: '',
+    password: '',
+    confirm_password: '',
+  });
+  const [adminFormError, setAdminFormError] = useState('');
+  const [adminFormMessage, setAdminFormMessage] = useState('');
+  const [creatingAdmin, setCreatingAdmin] = useState(false);
+
+  function resetAdminDraft() {
+    setAdminDraft({
+      full_name: '',
+      email: '',
+      phone: '',
+      password: '',
+      confirm_password: '',
+    });
+  }
+
+  async function createAdmin(e: FormEvent) {
+    e.preventDefault();
+    setAdminFormError('');
+    setAdminFormMessage('');
+    if (adminDraft.password !== adminDraft.confirm_password) {
+      setAdminFormError('Passwords do not match.');
+      return;
+    }
+
+    setCreatingAdmin(true);
+    try {
+      await api.post('/users/admin', {
+        full_name: adminDraft.full_name,
+        email: adminDraft.email,
+        phone: adminDraft.phone,
+        password: adminDraft.password,
+      });
+      resetAdminDraft();
+      setShowAdminForm(false);
+      setAdminFormMessage(
+        'Administrator account created. Share the initial password securely and ask them to change it after signing in.'
+      );
+      refresh();
+    } catch (error: any) {
+      setAdminFormError(
+        error.response?.data?.detail || 'Could not create administrator account.'
+      );
+    } finally {
+      setCreatingAdmin(false);
+    }
+  }
+
   return (
     <>
       <div className="toolbar">
         <h3>Registered Users</h3>
-        <div className="search">
-          <Search size={16} />
-          <input
-            placeholder="Search name, email or roll number"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+        <div className="users-toolbar-actions">
+          <div className="search">
+            <Search size={16} />
+            <input
+              placeholder="Search name, email or roll number"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+          <button
+            className="primary"
+            type="button"
+            onClick={() => {
+              const next = !showAdminForm;
+              setShowAdminForm(next);
+              if (!next) resetAdminDraft();
+              setAdminFormError('');
+              setAdminFormMessage('');
+            }}
+          >
+            <Plus size={16} /> Add Administrator
+          </button>
         </div>
       </div>
+      {adminFormMessage && <p className="success">{adminFormMessage}</p>}
+      {showAdminForm && (
+        <form className="panel form-grid" onSubmit={createAdmin}>
+          <label>
+            Full name
+            <input
+              required
+              minLength={2}
+              maxLength={140}
+              value={adminDraft.full_name}
+              onChange={(e) =>
+                setAdminDraft({ ...adminDraft, full_name: e.target.value })
+              }
+            />
+          </label>
+          <label>
+            Email
+            <input
+              type="email"
+              required
+              value={adminDraft.email}
+              onChange={(e) =>
+                setAdminDraft({ ...adminDraft, email: e.target.value })
+              }
+            />
+          </label>
+          <label>
+            Phone
+            <input
+              type="tel"
+              required
+              minLength={10}
+              maxLength={20}
+              value={adminDraft.phone}
+              onChange={(e) =>
+                setAdminDraft({ ...adminDraft, phone: e.target.value })
+              }
+            />
+          </label>
+          <label>
+            Initial password
+            <input
+              type="password"
+              required
+              minLength={8}
+              maxLength={128}
+              autoComplete="new-password"
+              value={adminDraft.password}
+              onChange={(e) =>
+                setAdminDraft({ ...adminDraft, password: e.target.value })
+              }
+            />
+          </label>
+          <label>
+            Confirm password
+            <input
+              type="password"
+              required
+              minLength={8}
+              maxLength={128}
+              autoComplete="new-password"
+              value={adminDraft.confirm_password}
+              onChange={(e) =>
+                setAdminDraft({ ...adminDraft, confirm_password: e.target.value })
+              }
+            />
+          </label>
+          <p className="muted note full">
+            Passwords need uppercase, lowercase, a number, and a symbol. Use a
+            strong initial password and share it privately; ask the new admin
+            to change it after signing in.
+          </p>
+          {adminFormError && <p className="error full">{adminFormError}</p>}
+          <div className="full row-actions">
+            <button
+              className="secondary"
+              type="button"
+              disabled={creatingAdmin}
+              onClick={() => {
+                setShowAdminForm(false);
+                resetAdminDraft();
+                setAdminFormError('');
+              }}
+            >
+              Cancel
+            </button>
+            <button className="primary" type="submit" disabled={creatingAdmin}>
+              {creatingAdmin ? 'Creating…' : 'Create Administrator'}
+            </button>
+          </div>
+        </form>
+      )}
       <div className="table-wrap">
         <table>
           <thead>
