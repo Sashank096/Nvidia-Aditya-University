@@ -432,6 +432,10 @@ function AdminMediaStudio({
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const fileIsImage = Boolean(
+    file &&
+      (file.type.startsWith('image/') || /\.(jpe?g|png|webp)$/i.test(file.name))
+  );
   const featuredMedia = media
     .filter(
       (item) =>
@@ -495,8 +499,10 @@ function AdminMediaStudio({
       }
       setMsg(
         category === 'Centre Video'
-          ? 'Uploaded and published. This is now the homepage hero video.'
-          : 'Uploaded and published to the public & student showcase.'
+          ? 'Published as the single homepage hero video.'
+          : category === 'Gallery Video'
+            ? 'Published in the Centre Video Library.'
+            : 'Uploaded and published to the public & student showcase.'
       );
       setFile(null);
       setTitle('');
@@ -523,7 +529,13 @@ function AdminMediaStudio({
         external_url: externalUrl,
         is_published: true,
       });
-      setMsg('Media link added to the showcase.');
+      setMsg(
+        category === 'Centre Video'
+          ? 'Published as the single homepage hero video.'
+          : category === 'Gallery Video'
+            ? 'Published in the Centre Video Library.'
+            : 'Media link added to the showcase.'
+      );
       setTitle('');
       setDescription('');
       setExternalUrl('');
@@ -553,8 +565,8 @@ function AdminMediaStudio({
           <div>
             <h3>Upload Videos &amp; Campus Photos</h3>
             <p className="muted">
-              Upload MP4/WebM/MOV videos (up to 150 MB) and JPG/PNG/WebP photos. The newest published
-              video in the Centre Video category becomes the homepage hero video.
+              Choose Centre Video for the single homepage hero, or Gallery Video for multiple videos
+              above the photo gallery. Programme Schedule images appear in the public programme schedule.
             </p>
           </div>
           <div className="mode-tabs inline-tabs">
@@ -586,6 +598,13 @@ function AdminMediaStudio({
                 onChange={(e) => {
                   const f = e.target.files?.[0] || null;
                   setFile(f);
+                  if (
+                    f &&
+                    (f.type.startsWith('image/') || /\.(jpe?g|png|webp)$/i.test(f.name)) &&
+                    (category === 'Centre Video' || category === 'Gallery Video')
+                  ) {
+                    setCategory('Campus Lab');
+                  }
                   if (f && !title) setTitle(f.name.replace(/\.[^.]+$/, ''));
                 }}
               />
@@ -602,11 +621,15 @@ function AdminMediaStudio({
             <label>
               Category
               <select value={category} onChange={(e) => setCategory(e.target.value)}>
-                <option value="Centre Video">Centre Video (Homepage Hero)</option>
+                <option value="Centre Video">Centre Video (Single Homepage Hero)</option>
+                <option value="Gallery Video" disabled={fileIsImage}>
+                  Gallery Video (Public Library · Multiple)
+                </option>
                 <option>Workshop Recording</option>
                 <option>DGX B200 Hardware</option>
                 <option>Campus Lab</option>
                 <option>Student Showcase</option>
+                <option>Programme Schedule</option>
               </select>
             </label>
             <label className="full">
@@ -634,8 +657,10 @@ function AdminMediaStudio({
                 {busy
                   ? 'Uploading...'
                   : category === 'Centre Video'
-                    ? 'Upload Homepage Video'
-                    : 'Upload & Publish'}
+                    ? 'Publish Homepage Hero'
+                    : category === 'Gallery Video'
+                      ? 'Publish Gallery Video'
+                      : 'Upload & Publish'}
               </button>
             </div>
           </form>
@@ -654,7 +679,16 @@ function AdminMediaStudio({
               Media Type
               <select
                 value={mediaType}
-                onChange={(e) => setMediaType(e.target.value as 'video' | 'image')}
+                onChange={(e) => {
+                  const nextType = e.target.value as 'video' | 'image';
+                  setMediaType(nextType);
+                  if (
+                    nextType === 'image' &&
+                    (category === 'Centre Video' || category === 'Gallery Video')
+                  ) {
+                    setCategory('Campus Lab');
+                  }
+                }}
               >
                 <option value="video">Video (YouTube / Google Drive / MP4 URL)</option>
                 <option value="image">Image URL</option>
@@ -663,10 +697,14 @@ function AdminMediaStudio({
             <label>
               Category
               <select value={category} onChange={(e) => setCategory(e.target.value)}>
-                <option>Centre Video</option>
+                <option value="Centre Video">Centre Video (Single Homepage Hero)</option>
+                <option value="Gallery Video" disabled={mediaType !== 'video'}>
+                  Gallery Video (Public Library · Multiple)
+                </option>
                 <option>Workshop Recording</option>
                 <option>DGX B200 Hardware</option>
                 <option>Campus Lab</option>
+                <option>Programme Schedule</option>
               </select>
             </label>
             <label>
@@ -1268,7 +1306,7 @@ function UsersPanel({
               <th>Email</th>
               <th>Department</th>
               <th>Role</th>
-              <th>Access</th>
+              <th>Account</th>
             </tr>
           </thead>
           <tbody>
@@ -1286,17 +1324,29 @@ function UsersPanel({
                   <td>{u.department}</td>
                   <td>{u.role}</td>
                   <td>
-                    <button
-                      className="secondary small"
-                      onClick={async () => {
-                        await api.patch(`/users/${u.id}/status`, null, {
-                          params: { active: !u.is_active, approved: u.is_approved },
-                        });
-                        refresh();
-                      }}
-                    >
-                      {u.is_active ? 'Deactivate' : 'Activate'}
-                    </button>
+                    {u.role === 'Admin' ? (
+                      <span className="muted">Protected</span>
+                    ) : (
+                      <button
+                        className="secondary small"
+                        onClick={async () => {
+                          const confirmed = window.confirm(
+                            `Permanently delete ${u.full_name} and their account, applications, projects, requests, registrations, and notifications? Published media will be kept. This cannot be undone.`
+                          );
+                          if (!confirmed) return;
+                          try {
+                            await api.delete(`/users/${u.id}`);
+                            refresh();
+                          } catch (error: any) {
+                            window.alert(
+                              error.response?.data?.detail || 'Could not delete user.'
+                            );
+                          }
+                        }}
+                      >
+                        <Trash2 size={13} /> Delete
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}

@@ -83,5 +83,32 @@ def test_vercel_seed_preserves_foreign_key_users_and_real_applicants(tmp_path, m
         assert db.query(ApplicationTimeline).count() == 0
         assert db.query(Notification).filter_by(user_id=test_user_id).count() == 1
         assert db.get(User, applicant_id) is not None
+        assert db.query(User).filter(
+            User.email.in_([seed.PRIMARY_ADMIN_EMAIL, seed.SECONDARY_ADMIN_EMAIL])
+        ).count() == 0
+
+    engine.dispose()
+
+
+def test_vercel_seed_uses_only_configured_admin_password(tmp_path, monkeypatch):
+    from app import seed
+    from app.database import Base
+    from app.models import User
+    from app.security import verify_password
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'production-seed.db'}")
+    Base.metadata.create_all(bind=engine)
+    test_sessions = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    monkeypatch.setattr(seed, "SessionLocal", test_sessions)
+    monkeypatch.setattr(seed, "ensure_schema", lambda: None)
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("LOCAL_ADMIN_PASSWORD", "LocalTestOnly!2026")
+
+    seed.seed_local_accounts()
+
+    with test_sessions() as db:
+        admins = db.query(User).filter_by(role="Admin").all()
+        assert len(admins) == 2
+        assert all(verify_password("LocalTestOnly!2026", admin.hashed_password) for admin in admins)
 
     engine.dispose()

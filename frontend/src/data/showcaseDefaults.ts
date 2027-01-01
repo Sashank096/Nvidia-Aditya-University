@@ -7,63 +7,62 @@ export const MARQUEE_ITEMS = [
   'ADITYA UNIVERSITY · SURAMPALEM',
   'RESEARCH & GPU ACCESS',
 ];
+export const OFFICIAL_REGISTRATION_COUNTS = {
+  total_users: 546,
+  total_students: 342,
+  total_faculty: 204,
+  student_cohorts: [205, 96, 41],
+};
 export const HERO_METRICS = [
   { value: '08', label: 'NVIDIA B200 GPUs', note: 'Blackwell architecture' },
-  { value: '1.44 TB', label: 'GPU Memory', note: '1,440 GB HBM3e · 64 TB/s' },
-  { value: null, label: 'Registered Users', note: 'Approved programme registrations · live portal count' },
-  { value: '50', label: 'Selected Projects', note: '25 student · 25 faculty tracks' },
-  { value: '08', label: 'Research Scholars', note: 'Full-time GPU allocation' },
+  { value: '1.44 TB', label: 'GPU Memory', note: 'HBM3e · 64 TB/s' },
+  { value: null, label: 'Registered Users', note: 'Approved programme registrations' },
+  { value: '50', label: 'Selected Projects', note: 'Student & faculty tracks' },
+  { value: '08', label: 'Research Scholars', note: 'Full-time research' },
 ];
 
 export const DGX_B200_SPECS = [
-  { value: '08', unit: 'GPUs', label: 'NVIDIA Blackwell B200 GPUs' },
-  { value: '1,440', unit: 'GB', label: 'HBM3e Memory · 64 TB/s Bandwidth' },
-  { value: '14.4', unit: 'TB/s', label: '5th-Gen NVLink Interconnect' },
-  { value: '72 / 144', unit: 'PFLOPS', label: 'FP8 Training / FP4 Inference' },
-  { value: '112', unit: 'Cores', label: '2x Intel Xeon Platinum 8570 · 2 TB RAM' },
-  { value: '400', unit: 'Gb/s', label: '8x ConnectX-7 Ports · InfiniBand / Ethernet' },
-];
-
-export const GPU_ALLOCATION = [
-  { group: 'T-Hub & Aura Platform (Nemotron Ultra)', gpus: '5 GPUs', pct: 62.5 },
-  { group: 'Student Cohort & JupyterHub', gpus: '1 GPU', pct: 12.5 },
-  { group: 'Faculty Research Workspaces', gpus: '1 GPU', pct: 12.5 },
-  { group: "Vice-Chancellor's Project", gpus: '1 GPU', pct: 12.5 },
+  { value: '08', unit: 'GPUs', label: 'Blackwell B200 GPUs' },
+  { value: '1,440', unit: 'GB', label: '64 TB/s HBM3e bandwidth' },
+  { value: '14.4', unit: 'TB/s', label: '5th-gen NVLink' },
+  { value: '72 / 144', unit: 'PFLOPS', label: 'FP8 training · FP4 inference' },
+  { value: '112', unit: 'Cores', label: '2x Xeon Platinum 8570 · 2 TB RAM' },
+  { value: '400', unit: 'Gb/s', label: '8x ConnectX-7 · InfiniBand/Ethernet' },
 ];
 
 export const REFERENCE_DOCS = [
   {
-    title: 'Aditya University — DGX B200 Overview',
-    meta: '8-page institutional report · Architecture, Aura LLM & 256+ cohort',
+    title: 'DGX B200 Overview',
+    meta: 'Architecture, Aura LLM & university cohort',
     href: '/docs/aditya-dgx-b200-overview.pdf',
   },
   {
     title: 'NVIDIA DGX B200 Datasheet',
-    meta: 'Official technical specifications, Mission Control & Run:ai stack',
+    meta: 'Official specs · Mission Control · Run:ai',
     href: '/docs/nvidia-dgx-b200-datasheet.pdf',
   },
   {
-    title: 'DGX B200 — AI Factory Foundation',
-    meta: 'Hardware exploded view & enterprise AI platform architecture',
+    title: 'DGX B200 AI Factory',
+    meta: 'Hardware & AI platform architecture',
     href: '/docs/nvidia-dgx-b200-ai-factory.pdf',
   },
   {
-    title: 'NVIDIA Certificate of Competency — Fundamentals of Deep Learning',
-    meta: 'Awarded to Dr. Chandrasekhar Tadi · NVIDIA DLI · 23 January 2026',
+    title: 'NVIDIA Deep Learning Certificate',
+    meta: 'Dr. Chandrasekhar Tadi · NVIDIA DLI · Jan 2026',
     href: '/docs/nvidia-dli-certificate.pdf',
   },
 ];
 
 export const RESEARCH_DOMAINS = [
-  { id: '01', name: 'Generative AI', desc: 'Creation and synthesis with modern generative foundation models.' },
-  { id: '02', name: 'Large Language Models', desc: 'Language understanding, QLoRA tuning, reasoning, and campus RAG.' },
-  { id: '03', name: 'Computer Vision', desc: 'Defect detection, OCR pipelines, and high-resolution scene understanding.' },
-  { id: '04', name: 'Healthcare AI', desc: 'Clinical assistants, pathology microscopy, and Alzheimer’s modeling.' },
-  { id: '05', name: 'Cybersecurity', desc: 'IoT intrusion detection and self-hosted campus security analysis.' },
-  { id: '06', name: 'Deep Learning', desc: 'Neural architectures, biomedical signal analysis, and optimization.' },
-  { id: '07', name: 'Quantum Computing', desc: 'Quantum machine learning, Qiskit simulation, and disaster routing.' },
-  { id: '08', name: 'Multimodal AI', desc: 'Unified reasoning across text, vision, speech, and document streams.' },
-  { id: '09', name: 'Weather & Disaster Prediction', desc: 'Predictive modeling and drone-assisted environmental resilience.' },
+  { id: '01', name: 'Generative AI', desc: 'Generative foundation models.' },
+  { id: '02', name: 'Large Language Models', desc: 'LLMs, fine-tuning & campus RAG.' },
+  { id: '03', name: 'Computer Vision', desc: 'Detection, OCR & image analysis.' },
+  { id: '04', name: 'Healthcare AI', desc: 'Clinical & biomedical AI.' },
+  { id: '05', name: 'Cybersecurity', desc: 'IoT security & threat analysis.' },
+  { id: '06', name: 'Deep Learning', desc: 'Neural networks & optimization.' },
+  { id: '07', name: 'Quantum Computing', desc: 'Quantum ML & simulation.' },
+  { id: '08', name: 'Multimodal AI', desc: 'AI across text, image & speech.' },
+  { id: '09', name: 'Weather & Disaster Prediction', desc: 'Forecasting & disaster response.' },
 ];
 
 export const SAMPLE_PROJECTS = [
