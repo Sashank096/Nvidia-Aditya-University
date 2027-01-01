@@ -941,7 +941,7 @@ def announcement_update(aid:int,data:AnnouncementIn,db:Session=Depends(get_db),u
     db.commit();return {"message":"Announcement updated"}
 @router.delete("/announcements/{aid}")
 def announcement_delete(aid:int,db:Session=Depends(get_db),u:User=Depends(roles("Admin"))):
-    a=db.query(Announcement).get(aid)
+    a=db.get(Announcement,aid)
     if not a: raise HTTPException(404,"Announcement not found")
     db.delete(a);db.commit();return {"message":"Announcement deleted"}
 
