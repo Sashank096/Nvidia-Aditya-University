@@ -491,6 +491,33 @@ def users(search:str="",role:str="",department:str="",skip:int=0,limit:int=100,d
     if role: q=q.filter(User.role==role)
     if department: q=q.filter(User.department==department)
     return [user_out(x) for x in q.order_by(User.created_at.desc()).offset(skip).limit(min(limit,200)).all()]
+@router.post("/users/admin",status_code=201)
+def create_admin(data:AdminCreate,db:Session=Depends(get_db),a:User=Depends(roles("Admin"))):
+    _validate_password_policy(data.password)
+    email=data.email.strip().lower()
+    if db.query(User).filter(User.email==email).first():
+        raise HTTPException(409,"An account with this email already exists.")
+    now=datetime.now(timezone.utc)
+    u=User(
+        full_name=data.full_name.strip(),
+        institutional_id=f"ADMIN-{uuid.uuid4().hex[:16].upper()}",
+        email=email,
+        phone=data.phone.strip(),
+        department="NVIDIA CoE",
+        role="Admin",
+        designation="Centre Administrator",
+        hashed_password=hash_password(data.password),
+        is_active=True,
+        is_approved=True,
+        email_verified=True,
+        email_verified_at=now,
+    )
+    db.add(u)
+    db.flush()
+    db.add(AuditLog(actor_id=a.id,action="admin_create",entity="user",entity_id=u.id,detail=email))
+    db.commit()
+    db.refresh(u)
+    return user_out(u)
 @router.delete("/users/{uid}")
 def delete_user(uid:int,db:Session=Depends(get_db),a:User=Depends(roles("Admin"))):
     user=db.get(User, uid)

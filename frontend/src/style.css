@@ -2139,6 +2139,13 @@ code {
   margin: 8px 0 18px;
   gap: 12px;
 }
+.users-toolbar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
 .quick-actions-row {
   display: flex;
   flex-wrap: wrap;

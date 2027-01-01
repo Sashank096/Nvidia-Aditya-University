@@ -240,6 +240,69 @@ def test_admin_can_delete_announcement_and_public_showcase_stops_listing_it():
     assert all(item["id"] != announcement_id for item in public_announcements)
 
 
+def test_admin_can_create_admin_with_strong_password_and_unauthorized_call_is_blocked():
+    suffix = uuid.uuid4().hex
+    creator_email = f"admin-creator-{suffix}@x.com"
+    new_admin_email = f"new-admin-{suffix}@x.com"
+    password = "Passw0rd-long"
+    with SessionLocal() as db:
+        db.add(
+            User(
+                full_name="Admin Creator Test",
+                institutional_id=f"CREATE-ADMIN-{suffix}",
+                email=creator_email,
+                phone="9999999999",
+                department="NVIDIA CoE",
+                role="Admin",
+                hashed_password=hash_password(password),
+                is_active=True,
+                is_approved=True,
+                email_verified=True,
+            )
+        )
+        db.commit()
+
+    payload = {
+        "full_name": "New Admin Test",
+        "email": new_admin_email,
+        "phone": "9876543210",
+        "password": "StrongAdmin@123",
+    }
+    assert c.post("/api/users/admin", json=payload).status_code == 401
+    login = c.post("/api/auth/login", json={"email": creator_email, "password": password})
+    assert login.status_code == 200
+    headers = {"Authorization": "Bearer " + login.json()["access_token"]}
+    weak_password = {**payload, "password": "weakpass123!"}
+    assert c.post("/api/users/admin", json=weak_password, headers=headers).status_code == 400
+    created = c.post("/api/users/admin", json=payload, headers=headers)
+
+    assert created.status_code == 201
+    result = created.json()
+    assert result["role"] == "Admin"
+    assert result["email"] == new_admin_email
+    assert result["institutional_id"].startswith("ADMIN-")
+    assert "hashed_password" not in result
+    assert c.post("/api/users/admin", json=payload, headers=headers).status_code == 409
+    new_login = c.post(
+        "/api/auth/login",
+        json={"email": new_admin_email, "password": payload["password"]},
+    )
+    assert new_login.status_code == 200
+    with SessionLocal() as db:
+        creator = db.query(User).filter_by(email=creator_email).first()
+        created_admin = db.query(User).filter_by(email=new_admin_email).first()
+        assert db.query(AuditLog).filter_by(
+            actor_id=creator.id,
+            action="admin_create",
+            entity_id=created_admin.id,
+        ).count() == 1
+        db.query(AuditLog).filter_by(actor_id=creator.id).delete(synchronize_session=False)
+        db.query(User).filter(User.id.in_([creator.id, created_admin.id])).delete(
+            synchronize_session=False
+        )
+        db.commit()
+
+
 def test_outlook_in_otp_application_approval_and_media_flows():
     with SessionLocal() as db:
         if not db.query(User).filter_by(email="admin@x.com").first():
