@@ -1,5 +1,8 @@
 import os, tempfile, uuid
+from io import BytesIO
 from pathlib import Path
+
+from openpyxl import Workbook
 
 db_file = Path(tempfile.gettempdir()) / "nvidia_coe_smoke.db"
 if db_file.exists():
@@ -17,7 +20,20 @@ os.environ.update(
 from fastapi.testclient import TestClient
 from app.main import app
 from app.database import SessionLocal
-from app.models import User
+from app.models import (
+    Activity,
+    ActivityRegistration,
+    ApplicationTimeline,
+    AuditLog,
+    GPUHistory,
+    GPURequest,
+    MediaItem,
+    Notification,
+    ProgrammeApplication,
+    Project,
+    User,
+)
+from app.routers.registrations import Registrant
 from app.security import hash_password
 
 c = TestClient(app)
@@ -27,6 +43,10 @@ def test_public_showcase_tracks_student_and_faculty_roles():
     before_response = c.get("/api/public/showcase")
     assert before_response.status_code == 200
     before = before_response.json()["stats"]
+    assert before["total_users"] == 546
+    assert before["total_students"] == 342
+    assert before["total_faculty"] == 204
+    assert before["student_cohorts"] == [205, 96, 41]
     suffix = uuid.uuid4().hex
     password_hash = hash_password("Passw0rd-long")
     test_emails = [
@@ -59,17 +79,74 @@ def test_public_showcase_tracks_student_and_faculty_roles():
                     )
                 )
             db.commit()
-
         after_response = c.get("/api/public/showcase")
         assert after_response.status_code == 200
         after = after_response.json()["stats"]
-        assert after["total_students"] == before["total_students"] + 2
-        assert after["total_faculty"] == before["total_faculty"] + 1
-        assert after["total_users"] == before["total_users"] + 3
+        assert after["total_students"] == 342
+        assert after["total_faculty"] == 204
+        assert after["total_users"] == 546
     finally:
         with SessionLocal() as db:
             db.query(User).filter(User.email.in_(test_emails)).delete(synchronize_session=False)
             db.commit()
+
+
+def test_xlsx_registration_import_preview_does_not_commit():
+    suffix = uuid.uuid4().hex
+    admin_email = f"xlsx-admin-{suffix}@x.com"
+    sample_email = f"xlsx-student-{suffix}@example.com"
+    admin_password = "Passw0rd-long"
+    with SessionLocal() as db:
+        db.add(
+            User(
+                full_name="XLSX Import Test Admin",
+                institutional_id=f"XLSX-ADMIN-{suffix}",
+                email=admin_email,
+                phone="9999999999",
+                department="NVIDIA CoE",
+                role="Admin",
+                hashed_password=hash_password(admin_password),
+                is_active=True,
+                is_approved=True,
+                email_verified=True,
+            )
+        )
+        db.commit()
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(["Name", "Email", "Roll No", "Category", "Department"])
+    sheet.append(
+        ["Sample Student", sample_email, f"STU-{suffix[:8]}", "Student", "Computer Science"]
+    )
+    content = BytesIO()
+    workbook.save(content)
+
+    login = c.post("/api/auth/login", json={"email": admin_email, "password": admin_password})
+    assert login.status_code == 200
+    headers = {"Authorization": "Bearer " + login.json()["access_token"]}
+    response = c.post(
+        "/api/registrations/import",
+        headers=headers,
+        files={
+            "file": (
+                "sample-registrations.xlsx",
+                content.getvalue(),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+        data={"commit": "false"},
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert (result["valid"], result["duplicates"], result["invalid"]) == (1, 0, 0)
+    assert result["preview"][0]["email"] == sample_email
+    assert result["committed"] is False
+    with SessionLocal() as db:
+        assert db.query(Registrant).filter_by(email=sample_email).first() is None
+        db.query(User).filter_by(email=admin_email).delete(synchronize_session=False)
+        db.commit()
 
 
 def test_outlook_in_otp_application_approval_and_media_flows():
@@ -264,10 +341,11 @@ def test_outlook_in_otp_application_approval_and_media_flows():
     assert stream.status_code == 206 and stream.content == b"0000"
     assert c.delete(f"/api/media/{mid}", headers=adm_hdr).status_code == 200
 
-    # Fixed Admin cannot be modified/deactivated via /users/{uid}/status
+    # Admin accounts are protected from deletion.
     adm_users = [u for u in c.get("/api/users", headers=adm_hdr).json() if u["role"] == "Admin"]
     assert len(adm_users) == 1
-    assert c.patch(f"/api/users/{adm_users[0]['id']}/status?active=false", headers=adm_hdr).status_code == 403
+    assert c.delete(f"/api/users/{adm_users[0]['id']}", headers=adm_hdr).status_code == 403
+    assert c.patch(f"/api/users/{adm_users[0]['id']}/status?active=false", headers=adm_hdr).status_code == 404
 
     # Signed-in user (and Admin) password change + login verification
     assert (
@@ -299,3 +377,176 @@ def test_outlook_in_otp_application_approval_and_media_flows():
     )
     assert rs.status_code == 200
     assert c.post("/api/auth/login", json={"email": "admin@x.com", "password": "AdityaReset@123"}).status_code == 200
+
+
+def test_user_delete_removes_account_data_and_preserves_shared_media():
+    suffix = uuid.uuid4().hex
+    password = "Passw0rd-long"
+    with SessionLocal() as db:
+        admin = User(
+            full_name="Delete Test Admin",
+            institutional_id=f"delete-admin-{suffix}",
+            email=f"delete-admin-{suffix}@x.com",
+            phone="9999999999",
+            department="NVIDIA CoE",
+            role="Admin",
+            hashed_password=hash_password(password),
+            is_active=True,
+            is_approved=True,
+            email_verified=True,
+        )
+        target = User(
+            full_name="Delete Test User",
+            institutional_id=f"delete-user-{suffix}",
+            email=f"delete-user-{suffix}@adityauniversity.in",
+            phone="9999999998",
+            department="AI & ML",
+            role="Student",
+            hashed_password=hash_password(password),
+            is_active=True,
+            is_approved=True,
+            email_verified=True,
+        )
+        other_user = User(
+            full_name="Other Test User",
+            institutional_id=f"other-user-{suffix}",
+            email=f"other-user-{suffix}@adityauniversity.in",
+            phone="9999999997",
+            department="AI & ML",
+            role="Student",
+            hashed_password=hash_password(password),
+            is_active=True,
+            is_approved=True,
+            email_verified=True,
+        )
+        db.add_all([admin, target, other_user])
+        db.flush()
+
+        activity = Activity(title=f"Delete test activity {suffix}", status="Published")
+        db.add(activity)
+        db.flush()
+
+        target_application = ProgrammeApplication(
+            application_id=f"DELETE-{suffix}",
+            user_id=target.id,
+            full_name=target.full_name,
+            institutional_id=target.institutional_id,
+            email=target.email,
+            phone=target.phone,
+            department=target.department,
+            role=target.role,
+        )
+        reviewed_application = ProgrammeApplication(
+            application_id=f"REVIEW-{suffix}",
+            user_id=other_user.id,
+            full_name=other_user.full_name,
+            institutional_id=other_user.institutional_id,
+            email=other_user.email,
+            phone=other_user.phone,
+            department=other_user.department,
+            role=other_user.role,
+            reviewed_by=target.id,
+        )
+        db.add_all([target_application, reviewed_application])
+        db.flush()
+
+        project = Project(
+            title=f"Delete test project {suffix}",
+            problem_statement="Test",
+            description="Test",
+            domain="Test",
+            owner_id=target.id,
+        )
+        target_request = GPURequest(
+            project_name="Delete test project",
+            purpose="Test",
+            gpu_requirement="1x B200",
+            workload="Test",
+            user_id=target.id,
+        )
+        admin_request = GPURequest(
+            project_name="Admin test project",
+            purpose="Test",
+            gpu_requirement="1x B200",
+            workload="Test",
+            user_id=admin.id,
+        )
+        db.add_all([project, target_request, admin_request])
+        db.flush()
+
+        db.add_all([
+            ApplicationTimeline(
+                application_pk=target_application.id,
+                stage_key="SUBMITTED",
+                stage_title="Submitted",
+                description="Test",
+                actor_email=target.email,
+            ),
+            ActivityRegistration(activity_id=activity.id, user_id=target.id),
+            GPUHistory(request_id=target_request.id, status="Pending", actor_id=target.id),
+            GPUHistory(request_id=admin_request.id, status="Under Review", actor_id=target.id),
+            Notification(user_id=target.id, title="Test", message="Test"),
+            AuditLog(actor_id=target.id, action="test", entity="test", entity_id=1, detail="Test"),
+        ])
+        shared_media = MediaItem(
+            title=f"Shared media {suffix}",
+            media_type="image",
+            source_kind="external",
+            external_url="https://example.com/shared.png",
+            is_published=True,
+            uploaded_by=target.id,
+        )
+        db.add(shared_media)
+        db.commit()
+
+        admin_id = admin.id
+        target_id = target.id
+        other_user_id = other_user.id
+        target_application_id = target_application.id
+        reviewed_application_id = reviewed_application.id
+        target_request_id = target_request.id
+        admin_request_id = admin_request.id
+        shared_media_id = shared_media.id
+        activity_id = activity.id
+
+    admin_login = c.post(
+        "/api/auth/login",
+        json={"email": f"delete-admin-{suffix}@x.com", "password": password},
+    )
+    target_login = c.post(
+        "/api/auth/login",
+        json={"email": f"delete-user-{suffix}@adityauniversity.in", "password": password},
+    )
+    assert admin_login.status_code == 200
+    assert target_login.status_code == 200
+    admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
+    target_headers = {"Authorization": f"Bearer {target_login.json()['access_token']}"}
+
+    assert c.delete(f"/api/users/{target_id}", headers=target_headers).status_code == 403
+    deleted = c.delete(f"/api/users/{target_id}", headers=admin_headers)
+    assert deleted.status_code == 200
+    assert c.delete(f"/api/users/{target_id}", headers=admin_headers).status_code == 404
+    assert c.get("/api/auth/me", headers=target_headers).status_code == 401
+
+    with SessionLocal() as db:
+        assert db.query(User).filter_by(id=target_id).first() is None
+        assert db.query(ProgrammeApplication).filter_by(id=target_application_id).first() is None
+        assert db.query(ApplicationTimeline).filter_by(application_pk=target_application_id).count() == 0
+        assert db.query(ProgrammeApplication).filter_by(id=reviewed_application_id).first().reviewed_by is None
+        assert db.query(Project).filter_by(owner_id=target_id).count() == 0
+        assert db.query(ActivityRegistration).filter_by(user_id=target_id).count() == 0
+        assert db.query(GPURequest).filter_by(user_id=target_id).count() == 0
+        assert db.query(GPUHistory).filter_by(request_id=target_request_id).count() == 0
+        assert db.query(GPUHistory).filter_by(request_id=admin_request_id).first().actor_id is None
+        assert db.query(Notification).filter_by(user_id=target_id).count() == 0
+        assert db.query(AuditLog).filter_by(actor_id=target_id).count() == 0
+        assert db.query(MediaItem).filter_by(id=shared_media_id).first().uploaded_by is None
+
+        db.query(MediaItem).filter_by(id=shared_media_id).delete(synchronize_session=False)
+        db.query(GPUHistory).filter_by(request_id=admin_request_id).delete(synchronize_session=False)
+        db.query(GPURequest).filter_by(id=admin_request_id).delete(synchronize_session=False)
+        db.query(ProgrammeApplication).filter_by(id=reviewed_application_id).delete(synchronize_session=False)
+        db.query(Activity).filter_by(id=activity_id).delete(synchronize_session=False)
+        db.query(AuditLog).filter_by(actor_id=admin_id).delete(synchronize_session=False)
+        db.query(User).filter(User.id.in_([admin_id, other_user_id])).delete(synchronize_session=False)
+        db.commit()

@@ -25,14 +25,11 @@ import ApplicationTracker from '../components/ApplicationTracker';
 import { trackApplication } from '../services/coeService';
 import { fetchPublicShowcase } from '../services/portalDataService';
 import {
-  COMPLETED_WORKSHOPS,
   DGX_B200_SPECS,
-  GPU_ALLOCATION,
   HERO_METRICS,
-  MARQUEE_ITEMS,
+  OFFICIAL_REGISTRATION_COUNTS,
   REFERENCE_DOCS,
   RESEARCH_DOMAINS,
-  ROADMAP_2027,
   SAMPLE_PROJECTS,
 } from '../data/showcaseDefaults';
 import type { AuthUser, ProgrammeApplication } from '../types/coe';
@@ -42,6 +39,7 @@ type ShowcasePayload = {
     total_users: number;
     total_students: number;
     total_faculty: number;
+    student_cohorts?: number[];
     total_projects: number;
     total_activities: number;
     total_videos: number;
@@ -73,6 +71,29 @@ const SUPPLIED_WORKSHOP_GALLERY: MediaItem[] = [
   { id: 114, title: 'NVIDIA DLI Workshop — Recognition Session', category: 'NVIDIA DLI Workshop', url: '/media/nvidia-dli-workshop-06.jpeg', media_type: 'image', source_kind: 'external', description: 'Faculty and resource persons mark the completion of the training session.', is_published: true },
   { id: 115, title: 'Deep Learning Workshop — Faculty Talk', category: 'NVIDIA DLI Workshop', url: '/media/nvidia-dli-workshop-07.jpeg', media_type: 'image', source_kind: 'external', description: 'A faculty speaker presents during the NVIDIA DLI workshop.', is_published: true },
   { id: 116, title: 'NVIDIA DLI Workshop — Interactive Session', category: 'NVIDIA DLI Workshop', url: '/media/nvidia-dli-workshop-08.jpeg', media_type: 'image', source_kind: 'external', description: 'An interactive instructor session with students and faculty.', is_published: true },
+];
+
+const FALLBACK_SCHEDULE_SHEETS: MediaItem[] = [
+  {
+    id: 117,
+    title: 'Activities Undertaken',
+    category: 'Programme Schedule',
+    url: '/media/programme-schedule-04-activities.jpeg',
+    media_type: 'image',
+    source_kind: 'external',
+    description: 'Completed training, workshops and guest sessions, with recorded participation figures.',
+    is_published: true,
+  },
+  {
+    id: 118,
+    title: 'Proposed Activities for 2027',
+    category: 'Programme Schedule',
+    url: '/media/programme-schedule-05-proposed-2027.jpeg',
+    media_type: 'image',
+    source_kind: 'external',
+    description: 'Proposed training and academic initiatives, subject to approval.',
+    is_published: true,
+  },
 ];
 
 const FALLBACK_CENTRE_VIDEO: MediaItem = {
@@ -215,7 +236,6 @@ export default function LandingPage({
   onLogout: () => void;
 }) {
   const [showcase, setShowcase] = useState<ShowcasePayload | null>(null);
-  const [showcaseError, setShowcaseError] = useState(false);
   const photoRailRef = useRef<HTMLDivElement>(null);
   const photoRailPauseUntilRef = useRef(0);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(
@@ -238,12 +258,10 @@ export default function LandingPage({
         .then((data) => {
           if (!mounted) return;
           setShowcase(data);
-          setShowcaseError(false);
         })
         .catch((error) => {
           if (!mounted) return;
           console.error('Unable to load public portal metrics and media.', error);
-          setShowcaseError(true);
         });
     };
 
@@ -269,10 +287,13 @@ export default function LandingPage({
         .sort((a, b) => (Date.parse(b.created_at || '') || 0) - (Date.parse(a.created_at || '') || 0)),
     [showcase]
   );
-  const featuredVideo =
-    videos.find((video) => video.category?.trim().toLowerCase() === 'centre video') ||
-    videos[0] ||
-    FALLBACK_CENTRE_VIDEO;
+  const featuredVideo = videos.find(
+    (video) => video.category?.trim().toLowerCase() === 'centre video'
+  ) || FALLBACK_CENTRE_VIDEO;
+  const galleryVideos = videos.filter(
+    (video) => video.category?.trim().toLowerCase() !== 'centre video'
+  );
+  const registrationStats = OFFICIAL_REGISTRATION_COUNTS;
 
   const photos = useMemo(() => {
     const live = (showcase?.media || []).filter((m) => m.media_type === 'image');
@@ -280,6 +301,16 @@ export default function LandingPage({
       ...SUPPLIED_WORKSHOP_GALLERY,
       ...(live.length > 0 ? live : FALLBACK_GALLERY),
     ];
+  }, [showcase]);
+
+  const scheduleSheets = useMemo(() => {
+    const live = (showcase?.media || [])
+      .filter((m) =>
+        m.media_type === 'image'
+        && m.category?.trim().toLowerCase() === 'programme schedule'
+      )
+      .sort((a, b) => (Date.parse(a.created_at || '') || 0) - (Date.parse(b.created_at || '') || 0));
+    return live.length > 0 ? live : FALLBACK_SCHEDULE_SHEETS;
   }, [showcase]);
 
   useEffect(() => {
@@ -375,18 +406,6 @@ export default function LandingPage({
 
   return (
     <div className="landing-root">
-      {/* Top Marquee Strip */}
-      <div className="marquee-strip" aria-label="NVIDIA CoE Highlights">
-        <div className="marquee-track">
-          {[...MARQUEE_ITEMS, ...MARQUEE_ITEMS].map((item, idx) => (
-            <span key={idx} className="marquee-item">
-              <span className="marquee-dot" />
-              {item}
-            </span>
-          ))}
-        </div>
-      </div>
-
       {/* Sticky Glass Header */}
       <header className="pub-nav">
         <a href="#top" className="pub-brand" aria-label="NVIDIA x Aditya University Home">
@@ -397,7 +416,7 @@ export default function LandingPage({
           <a href="#centre">CENTRE</a>
           <a href="#infrastructure">DGX B200</a>
           <a href="#research">RESEARCH</a>
-          <a href="#workshops">WORKSHOPS</a>
+          <a href="#programme-schedule">ACTIVITIES</a>
           <a href="#gallery">VIDEOS & GALLERY</a>
           <a href="#access">ACCESS</a>
         </nav>
@@ -446,25 +465,13 @@ export default function LandingPage({
             <FeaturedVideoPreview item={featuredVideo} />
           </div>
           <div className="hero-light-caption">
-            <div className="mono-eyebrow">CENTRE FOR AI &amp; HIGH-PERFORMANCE COMPUTING</div>
+            <div className="mono-eyebrow">ADITYA UNIVERSITY × NVIDIA DGX B200</div>
             <h1 className="hero-light-title">
-              NVIDIA POWERED <span>AI LAB</span>
+              NVIDIA DGX B200 <span>AI CENTRE</span>
             </h1>
             <h2 className="hero-light-tagline">
-              Building what&apos;s next. <span>Compute everywhere.</span>
+              Computing for <span>Teaching and Research</span>
             </h2>
-            <p className="hero-light-subtitle">
-              Aditya University proudly establishes the first Centre for Artificial Intelligence in
-              collaboration with NVIDIA, a global leader in AI and GPU-accelerated computing.
-            </p>
-            <p className="hero-light-subtitle">
-              This world-class facility is powered by the cutting-edge NVIDIA DGX B200 AI
-              supercomputer, featuring 8 GPUs and 1.4 TB of GPU memory, designed to push the
-              boundaries of research, innovation, and real-world problem-solving. The Centre serves
-              as a technological powerhouse for students, researchers, and faculty, enabling them
-              to work on advanced AI models, deep learning, data analytics, and scientific
-              simulations at unparalleled speeds.
-            </p>
             <div className="hero-cta-row">
               {user ? (
                 <Link to="/portal" className="pill-btn light lg">
@@ -491,9 +498,7 @@ export default function LandingPage({
             <span className="mono-chip">SURAMPALEM CAMPUS</span>
           </div>
 
-          <div className="mono-eyebrow">
-            CENTRE FOR AI &amp; HIGH-PERFORMANCE COMPUTING
-          </div>
+          <div className="mono-eyebrow">ADITYA UNIVERSITY × NVIDIA DGX B200</div>
 
           <h1 className="hero-monumental" aria-label="NVIDIA x ADITYA COE">
             NVIDIA<span className="hero-underscore">_</span>COE
@@ -502,14 +507,8 @@ export default function LandingPage({
           <div className="hero-lime-rule" aria-hidden="true" />
 
           <h2 className="hero-tagline">
-            Building what&apos;s next. <span className="lime-text">Compute everywhere.</span>
+            Computing for <span className="lime-text">Teaching and Research</span>
           </h2>
-
-          <p className="hero-subtitle">
-            Advancing AI research, deep learning, and accelerated computing across Aditya University,
-            ACET, AEC, and Aditya College of Pharmacy — powered by 8x NVIDIA DGX B200 GPUs and
-            NVIDIA AI Enterprise.
-          </p>
 
           <div className="hero-cta-row">
             {user ? (
@@ -548,7 +547,7 @@ export default function LandingPage({
         <div className="hero-footer-bar">
           <span className="status-pill">
             <span className="pulse-dot" />
-            ADITYA UNIVERSITY · NVIDIA DGX B200 · INSTITUTIONAL PORTAL
+              ADITYA UNIVERSITY · NVIDIA DGX B200
           </span>
           <a href="#metrics" className="scroll-cue">
             <span>SCROLL</span>
@@ -563,43 +562,15 @@ export default function LandingPage({
           {HERO_METRICS.map((m) => (
             <div key={m.label} className="metric-card">
               {m.value === null ? (
-                showcase ? (
-                  <AnimatedMetricValue value={String(showcase.stats.total_users)} />
-                ) : (
-                  <strong
-                    aria-live="polite"
-                    aria-label={
-                      showcaseError
-                        ? 'Live registration count unavailable'
-                        : 'Loading live registration count'
-                    }
-                  >
-                    {showcaseError ? '—' : '…'}
-                  </strong>
-                )
+                <AnimatedMetricValue value={String(registrationStats.total_users)} />
               ) : (
                 <AnimatedMetricValue value={m.value} />
               )}
               <span>{m.label}</span>
-              <small>
-                {m.value === null && showcaseError
-                  ? 'Live count unavailable'
-                  : m.note}
-              </small>
+              <small>{m.note}</small>
             </div>
           ))}
         </div>
-        {showcase && (
-          <div className="live-telemetry-bar">
-            <span>LIVE PORTAL TELEMETRY</span>
-            <span>·</span>
-            <b>{showcase.stats.total_users}</b> Approved Registrations
-            <span>·</span>
-            <b>{showcase.stats.total_projects}</b> Live Portal Submissions
-            <span>·</span>
-            <b>{showcase.stats.total_videos}</b> Published Centre Videos
-          </div>
-        )}
       </section>
 
       {!dark && (
@@ -607,11 +578,10 @@ export default function LandingPage({
           <div className="student-journey-copy">
             <div className="mono-eyebrow">FOR ADITYA STUDENTS, FACULTY &amp; RESEARCH SCHOLARS</div>
             <h2 id="student-journey-title">
-              Take AI <span className="lime-text">beyond the classroom.</span>
+              Student and Faculty <span className="lime-text">Access</span>
             </h2>
             <p>
-              Apply for NVIDIA DLI workshops, faculty-guided projects, and coordinator-reviewed
-              access to DGX B200 computing.
+              Apply for workshops, faculty-guided projects, and DGX B200 GPU access.
             </p>
             <div className="student-journey-benefits">
               <div><Sparkles size={18} /><span>NVIDIA DLI workshops</span></div>
@@ -625,8 +595,7 @@ export default function LandingPage({
               <a href="#research" className="pill-btn ghost lg">Explore research</a>
             </div>
             <p className="student-journey-note">
-              Use your Aditya University email and institutional ID. Centre access requires
-              coordinator approval.
+              Sign in with your Aditya University email and institutional ID.
             </p>
           </div>
 
@@ -656,14 +625,12 @@ export default function LandingPage({
           <div>
             <div className="mono-eyebrow">RESEARCH. COMPUTE. CREATE.</div>
             <h2 className="section-title">
-              Where ambitious ideas meet <span className="lime-text">compute.</span>
+              NVIDIA DGX B200 <span className="lime-text">AI Centre</span>
             </h2>
           </div>
           <div className="section-lead">
             <p>
-              Installed in the Aditya University datacentre and coordinated by Dr. T. Chandrasekhar
-              alongside the IT Infrastructure team, the Centre enables private, on-campus AI
-              development, JupyterHub labs, and GPU-accelerated research across every campus discipline.
+              On-campus AI infrastructure for teaching, research, and GPU-accelerated projects.
             </p>
             <div className="inline-links">
               <a
@@ -699,24 +666,21 @@ export default function LandingPage({
             <div className="card-icon"><Sparkles size={20} /></div>
             <h3>Aura On-Campus AI</h3>
             <p>
-              Powers <code>aura.adityauniversity.in</code> using NVIDIA Nemotron Ultra on 4 dedicated
-              B200 GPUs — keeping university prompts and research data strictly on campus.
+              On-campus AI platform using NVIDIA Nemotron Ultra.
             </p>
           </div>
           <div className="glass-card">
             <div className="card-icon"><Cpu size={20} /></div>
-            <h3>Containerized GPU Workspaces</h3>
+            <h3>GPU Workspaces</h3>
             <p>
-              Isolated Docker containers with fixed GPUs, /raid storage, JupyterLab, and live Grafana,
-              DCGM &amp; Splunk observability.
+              GPU-enabled JupyterLab workspaces.
             </p>
           </div>
           <div className="glass-card">
             <div className="card-icon"><Users size={20} /></div>
             <h3>Multi-Campus Community</h3>
             <p>
-              Supporting students, PhD scholars, and faculty across Aditya University, ACET, AEC, and
-              Aditya College of Pharmacy.
+              For students, scholars, and faculty.
             </p>
           </div>
         </div>
@@ -728,12 +692,11 @@ export default function LandingPage({
           <div>
             <div className="mono-eyebrow">POWERING THE POSSIBLE</div>
             <h2 className="section-title">
-              Meet the <span className="lime-text">DGX B200.</span>
+              DGX B200 <span className="lime-text">Infrastructure</span>
             </h2>
           </div>
           <p className="section-lead">
-            An eight-GPU NVIDIA Blackwell system (10U rack-mount, ~30 TB RAID-0 NVMe `/raid` pool,
-            14.3 kW redundant power) engineered for LLM training, multimodal research, and inference.
+            Eight NVIDIA Blackwell GPUs for AI training, research, and accelerated computing.
           </p>
         </div>
 
@@ -778,28 +741,8 @@ export default function LandingPage({
           </div>
         </div>
 
-        {/* GPU Allocation & Technical Docs */}
-        <div className="infra-subgrid">
-          <div className="glass-card">
-            <span className="mono-tag">INSTITUTIONAL GPU ALLOCATION (8 GPUS)</span>
-            <h3>Balanced Compute Distribution</h3>
-            <div className="alloc-list">
-              {GPU_ALLOCATION.map((item) => (
-                <div key={item.group} className="alloc-row">
-                  <div className="alloc-head">
-                    <span>{item.group}</span>
-                    <b>
-                      <AnimatedMetricValue value={`${item.gpus} (${item.pct}%)`} />
-                    </b>
-                  </div>
-                  <div className="dept-bar">
-                    <div className="dept-bar-fill" style={{ width: `${item.pct}%` }} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
+        {/* Technical Docs */}
+        <div className="infra-docs">
           <div className="glass-card">
             <span className="mono-tag">OFFICIAL DOCUMENTATION &amp; DATASHEETS</span>
             <h3>System Reference Library</h3>
@@ -831,12 +774,11 @@ export default function LandingPage({
           <div>
             <div className="mono-eyebrow">IDEAS INTO IMPACT</div>
             <h2 className="section-title">
-              Research without <span className="lime-text">boundaries.</span>
+              Research and <span className="lime-text">Innovation</span>
             </h2>
           </div>
           <p className="section-lead">
-            A multidisciplinary research environment spanning nine AI domains. Select any track to
-            explore sample institutional projects and live portal submissions.
+            AI research areas and programme projects at the Centre.
           </p>
         </div>
 
@@ -914,80 +856,60 @@ export default function LandingPage({
         )}
       </section>
 
-      {/* WORKSHOPS & ACTIVITIES */}
-      <section id="workshops" className="section-wrap">
+      {/* PROGRAMME ACTIVITIES & ROADMAP */}
+      <section id="programme-schedule" className="section-wrap schedule-section">
         <div className="section-split">
           <div>
-            <div className="mono-eyebrow">LEARN · BUILD · SHARE · 424+ RECORDED PARTICIPATIONS</div>
+            <div className="mono-eyebrow">COMPLETED PROGRAMMES · 2027 ROADMAP</div>
             <h2 className="section-title">
-              Learning in <span className="lime-text">action.</span>
+              Activities <span className="lime-text">&amp; roadmap.</span>
             </h2>
           </div>
           <p className="section-lead">
-            Completed NVIDIA Deep Learning Institute &amp; GPU computing programmes alongside live
-            upcoming campus workshops and the 2027 academic roadmap.
+            A visual overview of Centre programmes delivered and initiatives proposed for 2027.
           </p>
         </div>
 
-        {showcase && showcase.activities.length > 0 && (
-          <div className="upcoming-block">
-            <div className="mono-eyebrow">UPCOMING · OPEN FOR REGISTRATION</div>
-            <div className="three-col">
-              {showcase.activities.map((a) => (
-                <div key={a.id} className="glass-card activity-live-card">
-                  <div className="card-row">
-                    <span className="badge-lime">{a.category || 'Workshop'}</span>
-                    <span className="mono-small">{a.registrations} registered</span>
-                  </div>
-                  <h3>{a.title}</h3>
-                  <p>{a.description}</p>
-                  <div className="card-meta">
-                    <span>{a.activity_date || 'Date TBA'}</span>
-                    <span>·</span>
-                    <span>{a.venue || 'Aditya University CoE'}</span>
-                  </div>
-                  <button
-                    className="primary small"
-                    onClick={() => nav(user ? '/portal' : '/login')}
-                  >
-                    {user ? 'Manage in Portal' : 'Request Access'} <ArrowUpRight size={13} />
-                  </button>
-                </div>
-              ))}
-            </div>
+        <div className="schedule-toolbar">
+          <div className="schedule-count">
+            <FileText size={15} />
+            <span>
+              {scheduleSheets.length} programme{' '}
+              {scheduleSheets.length === 1 ? 'overview' : 'overviews'}
+            </span>
           </div>
-        )}
-
-        <div className="timeline-list">
-          {COMPLETED_WORKSHOPS.map((w) => (
-            <div key={w.num} className="timeline-row">
-              <div className="timeline-num">{w.num}</div>
-              <div className="timeline-main">
-                <span className="mono-tag">{w.badge}</span>
-                <h3>{w.title}</h3>
-                <p>{w.summary}</p>
-              </div>
-              <div className="timeline-meta">
-                <strong>{w.date}</strong>
-                <span>{w.participants}</span>
-              </div>
-              <CheckCircle2 size={18} className="lime-text shrink-0" />
-            </div>
-          ))}
+          <span className="mono-small">ADITYA UNIVERSITY · NVIDIA CENTRE OF EXCELLENCE</span>
         </div>
 
-        <div className="roadmap-block">
-          <div className="mono-eyebrow">PROPOSED ACTIVITIES · 2027 ROADMAP</div>
-          <div className="four-col">
-            {ROADMAP_2027.map((r) => (
-              <div key={r.title} className="glass-card roadmap-card">
-                <span className="mono-tag">{r.tag}</span>
-                <h3>{r.title}</h3>
-                <p>{r.desc}</p>
-                <small className="mono-small">{r.note}</small>
+        <div className="schedule-sheet-grid">
+          {scheduleSheets.map((sheet, index) => (
+            <article key={`${sheet.id}-${sheet.title}`} className="schedule-sheet-card">
+              <button
+                type="button"
+                className="schedule-sheet-page"
+                onClick={() => setActiveMedia(sheet)}
+                aria-label={`Open ${sheet.title} in full view`}
+              >
+                <img
+                  src={resolveMediaUrl(sheet.url)}
+                  alt={`${sheet.title} — Aditya University NVIDIA Centre of Excellence`}
+                  loading={index === 0 ? 'eager' : 'lazy'}
+                />
+                <span className="schedule-open-label">
+                  View full image <ArrowUpRight size={14} />
+                </span>
+              </button>
+              <div className="schedule-sheet-caption">
+                <span className="mono-tag">
+                  {sheet.title.toLowerCase().includes('proposed')
+                    ? 'PROPOSED PROGRAMMES · 2027'
+                    : 'COMPLETED PROGRAMMES'}
+                </span>
+                <h3>{sheet.title}</h3>
+                {sheet.description && <p>{sheet.description}</p>}
               </div>
-            ))}
-          </div>
+            </article>
+          ))}
         </div>
       </section>
 
@@ -997,11 +919,10 @@ export default function LandingPage({
           <div className="hack-copy">
             <div className="mono-eyebrow">BUILD · EXPERIMENT · COMPETE</div>
             <h2>
-              Ideas deserve a <span className="lime-text">proving ground.</span>
+              Hackathons and <span className="lime-text">Challenges</span>
             </h2>
             <p>
-              Explore Centre-led hackathons, GPU innovation challenges, and campus AI sprints.
-              Coordinators publish announcements and problem statements directly inside the portal.
+              Centre announcements and programme challenges.
             </p>
             <div className="hack-actions">
               <Link to={user ? '/portal' : '/register'} className="pill-btn light">
@@ -1033,49 +954,32 @@ export default function LandingPage({
       <section id="departments" className="section-wrap">
         <div className="section-split">
           <div>
-            <div className="mono-eyebrow">
-              {showcase
-                ? `${showcase.stats.total_users} APPROVED MEMBERS · LIVE COUNT`
-                : showcaseError
-                  ? 'LIVE MEMBER COUNTS UNAVAILABLE'
-                  : 'LOADING LIVE MEMBER COUNTS'}
-            </div>
+            <div className="mono-eyebrow">OFFICIAL PROGRAMME REGISTRATIONS</div>
             <h2 className="section-title">
               Research is a <span className="lime-text">team effort.</span>
             </h2>
           </div>
-          <p className="section-lead">
-            Live counts of approved accounts. Research scholars are included with students.
-          </p>
         </div>
 
         <div className="community-count-grid">
           {[
-            { label: 'Students', count: showcase?.stats.total_students },
-            { label: 'Faculty', count: showcase?.stats.total_faculty },
+            { label: 'Students', count: registrationStats.total_students },
+            { label: 'Faculty', count: registrationStats.total_faculty },
+            { label: 'Total Registrations', count: registrationStats.total_users },
           ].map(({ label, count }) => {
-            const countAvailable = typeof count === 'number';
-            const countUnavailable = showcaseError || Boolean(showcase && !countAvailable);
-            const displayedCount = countAvailable ? count : countUnavailable ? '—' : '…';
-            const share = showcase && countAvailable && showcase.stats.total_users > 0
-              ? Math.round((count / showcase.stats.total_users) * 100)
+            const share = registrationStats.total_users > 0
+              ? Math.round((count / registrationStats.total_users) * 100)
               : 0;
             return (
               <div key={label} className="glass-card community-count-card">
                 <span className="dept-name">{label}</span>
                 <div aria-live="polite">
-                  {countAvailable ? (
-                    <AnimatedMetricValue value={String(count)} className="dept-count" />
-                  ) : (
-                    <strong className="dept-count">{displayedCount}</strong>
-                  )}
+                  <AnimatedMetricValue value={String(count)} className="dept-count" />
                 </div>
                 <small>
-                  {countAvailable
-                    ? 'Active, approved accounts · live tracking'
-                    : countUnavailable
-                      ? 'Live count unavailable'
-                      : 'Loading live count'}
+                  {label === 'Total Registrations'
+                    ? 'Official programme total'
+                    : 'Official programme count'}
                 </small>
                 <div className="dept-bar" aria-hidden="true">
                   <div className="dept-bar-fill" style={{ width: `${share}%` }} />
@@ -1097,11 +1001,11 @@ export default function LandingPage({
           </div>
           <nav className="gallery-filters" aria-label="Gallery sections">
             <a className="pill-btn ghost" href="#gallery">
-              All ({videos.length + photos.length})
+              All ({galleryVideos.length + photos.length})
             </a>
-            {videos.length > 0 && (
+            {galleryVideos.length > 0 && (
               <a className="pill-btn ghost" href="#gallery-videos">
-                <Film size={14} /> Videos ({videos.length})
+                <Film size={14} /> Videos ({galleryVideos.length})
               </a>
             )}
             <a className="pill-btn ghost" href="#gallery-photos">
@@ -1110,25 +1014,31 @@ export default function LandingPage({
           </nav>
         </div>
 
-        {videos.length > 0 && (
-          <div id="gallery-videos" className={`video-showcase-grid ${videos.length === 1 ? 'featured-video-grid' : ''}`}>
-            {videos.map((v) => (
-              <div key={v.id} className="video-card">
-                <div className="video-frame">
-                  {videos.length === 1 ? <FeaturedVideoPreview item={v} /> : <MediaRenderer item={v} />}
-                </div>
-                <div className="video-card-body">
-                  <div className="card-row">
-                    <span className="mono-tag">{v.category}</span>
-                    <button className="text-link" onClick={() => setActiveMedia(v)}>
-                      Expand <ArrowUpRight size={13} />
-                    </button>
+        {galleryVideos.length > 0 && (
+          <div className="gallery-video-library">
+            <div className="gallery-video-heading">
+              <span className="mono-eyebrow">CENTRE VIDEO LIBRARY</span>
+              <h3>Videos from the Centre</h3>
+            </div>
+            <div id="gallery-videos" className="video-showcase-grid">
+              {galleryVideos.map((v) => (
+                <div key={v.id} className="video-card">
+                  <div className="video-frame">
+                    <MediaRenderer item={v} />
                   </div>
-                  <h3>{v.title}</h3>
-                  {v.description && <p className="muted">{v.description}</p>}
+                  <div className="video-card-body">
+                    <div className="card-row">
+                      <span className="mono-tag">{v.category}</span>
+                      <button className="text-link" onClick={() => setActiveMedia(v)}>
+                        Expand <ArrowUpRight size={13} />
+                      </button>
+                    </div>
+                    <h3>{v.title}</h3>
+                    {v.description && <p className="muted">{v.description}</p>}
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         )}
 
@@ -1204,11 +1114,10 @@ export default function LandingPage({
           <div className="access-left">
             <div className="mono-eyebrow">TAKE THE NEXT STEP</div>
             <h2 className="section-title">
-              Make room for your <span className="lime-text">next idea.</span>
+              Programme <span className="lime-text">Access</span>
             </h2>
             <p className="muted">
-              Students and faculty can sign up, submit GPU resource requests, register for NVIDIA DLI
-              workshops, and track application status in real time.
+              Register, request GPU access, and track application status.
             </p>
 
             <ul className="access-checklist">
@@ -1270,8 +1179,7 @@ export default function LandingPage({
               <div className="access-card-body">
                 <h3>Faculty Research &amp; Admin Governance</h3>
                 <p className="muted">
-                  Faculty members can guide projects and request dedicated compute. Centre administrators
-                  can approve GPU allocations, upload Centre videos, and export reports.
+                  Project guidance, GPU requests, approvals, and programme administration.
                 </p>
                 <div className="access-btn-stack">
                   <Link to="/login?mode=admin" className="primary wide">
@@ -1305,7 +1213,7 @@ export default function LandingPage({
           <a href="mailto:info@adityauniversity.in">info@adityauniversity.in</a>
         </div>
         <div className="footer-credits">
-          <span className="mono-tag">DEVELOPED BY</span>
+          <span className="mono-tag">PORTAL DEVELOPERS</span>
           <div className="developer-grid">
             <div className="developer-card">
               <strong>S.N.V. Sashank Reddy</strong>

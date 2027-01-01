@@ -14,7 +14,7 @@ Full-stack portal for the **NVIDIA Centre of Excellence (DGX B200) at Aditya Uni
 - **Admin Command Console (`/login?mode=admin`, `/portal`)**:
   - **Programme Applications Queue**: Manually review verified Student & Faculty applications, mark **On Process**, or **Approve / Reject** with automatic email proof dispatch
   - **Media & Videos Studio**: Upload `.mp4` / `.webm` / `.mov` videos (up to 150 MB with HTTP byte-range streaming) and photos, or link external videos
-  - Bulk CSV/XLSX registration import, user activation/deactivation, project & GPU request approvals, activity & announcement publishing, and Excel/PDF report exports
+  - Bulk CSV/XLSX registration import, permanent user account deletion, project & GPU request approvals, activity & announcement publishing, and Excel/PDF report exports
 - **AWS Amplify Gen 2 Cloud Ready (`amplify/`, `amplify.yml`)**:
   - Configured for **AWS Amplify Free Tier** (`nvidia-aditya-university`) using Cognito (`preSignUp` + `customMessage` 6-digit OTP), AppSync + DynamoDB, Lambda + Outlook SMTP/SES, and S3 storage (see [`docs/AMPLIFY_DEPLOYMENT.md`](docs/AMPLIFY_DEPLOYMENT.md)).
 
@@ -109,7 +109,7 @@ Running `python -m app.seed` automatically creates the following local developme
 
 > **Self-Registration:** Team members and students can also register brand-new Student, Research Scholar, or Faculty accounts directly at `http://localhost:5173/register`.
 >
-> **Production Note:** Never use these local development passwords in production. For a clean production database, run `python -m app.seed --custom` to create a custom administrator password instead of seeding local test accounts.
+> **Production Note:** Never use these local development passwords in production. Configure a unique `LOCAL_ADMIN_PASSWORD` in Vercel's Production environment before deployment; without it, the built-in production admin accounts are disabled instead of receiving a development password. For a clean production database, run `python -m app.seed --custom` to create a custom administrator password instead of seeding local test accounts.
 
 ---
 

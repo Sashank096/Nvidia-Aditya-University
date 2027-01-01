@@ -101,9 +101,10 @@ def public_showcase(db:Session=Depends(get_db)):
     ).group_by(User.department).all()
     return {
         "stats":{
-            "total_users":approved_users,
-            "total_students":approved_students,
-            "total_faculty":approved_faculty,
+            "total_users":546,
+            "total_students":342,
+            "total_faculty":204,
+            "student_cohorts":[205,96,41],
             "total_projects":len(projects_q),
             "total_activities":len(acts_q),
             "total_videos":sum(1 for m in media_q if m.media_type=="video"),
@@ -490,16 +491,68 @@ def users(search:str="",role:str="",department:str="",skip:int=0,limit:int=100,d
     if role: q=q.filter(User.role==role)
     if department: q=q.filter(User.department==department)
     return [user_out(x) for x in q.order_by(User.created_at.desc()).offset(skip).limit(min(limit,200)).all()]
-@router.patch("/users/{uid}/status")
-def user_status(uid:int,active:bool,approved:Optional[bool]=None,db:Session=Depends(get_db),a:User=Depends(roles("Admin"))):
-    u=db.query(User).get(uid)
-    if not u: raise HTTPException(404,"User not found")
-    if u.role == "Admin":
-        raise HTTPException(403, "Fixed Administrator account cannot be modified or deactivated")
-    u.is_active=active
-    if approved is not None: u.is_approved=approved
-    db.add(AuditLog(actor_id=a.id,action="user_status",entity="user",entity_id=uid,detail=f"active={active}, approved={approved}"))
-    db.commit(); return user_out(u)
+@router.delete("/users/{uid}")
+def delete_user(uid:int,db:Session=Depends(get_db),a:User=Depends(roles("Admin"))):
+    user=db.get(User, uid)
+    if not user: raise HTTPException(404,"User not found")
+    if user.role == "Admin":
+        raise HTTPException(403, "Administrator accounts cannot be deleted")
+
+    application_ids = [
+        application_id
+        for (application_id,) in db.query(ProgrammeApplication.id).filter_by(user_id=uid).all()
+    ]
+    if application_ids:
+        db.query(ApplicationTimeline).filter(
+            ApplicationTimeline.application_pk.in_(application_ids)
+        ).delete(synchronize_session=False)
+        db.query(ProgrammeApplication).filter(
+            ProgrammeApplication.id.in_(application_ids)
+        ).delete(synchronize_session=False)
+    db.query(ProgrammeApplication).filter(
+        ProgrammeApplication.reviewed_by == uid
+    ).update({ProgrammeApplication.reviewed_by: None}, synchronize_session=False)
+
+    gpu_request_ids = [
+        request_id
+        for (request_id,) in db.query(GPURequest.id).filter_by(user_id=uid).all()
+    ]
+    db.query(GPUHistory).filter(GPUHistory.actor_id == uid).update(
+        {GPUHistory.actor_id: None}, synchronize_session=False
+    )
+    if gpu_request_ids:
+        db.query(GPUHistory).filter(
+            GPUHistory.request_id.in_(gpu_request_ids)
+        ).delete(synchronize_session=False)
+        db.query(GPURequest).filter(
+            GPURequest.id.in_(gpu_request_ids)
+        ).delete(synchronize_session=False)
+
+    db.query(Project).filter(Project.owner_id == uid).delete(synchronize_session=False)
+    db.query(ActivityRegistration).filter(
+        ActivityRegistration.user_id == uid
+    ).delete(synchronize_session=False)
+    db.query(Notification).filter(Notification.user_id == uid).delete(synchronize_session=False)
+    db.query(MediaItem).filter(MediaItem.uploaded_by == uid).update(
+        {MediaItem.uploaded_by: None}, synchronize_session=False
+    )
+    db.query(AuditLog).filter(
+        AuditLog.actor_id == uid
+    ).delete(synchronize_session=False)
+    db.query(AuditLog).filter(
+        AuditLog.entity == "user", AuditLog.entity_id == uid
+    ).delete(synchronize_session=False)
+
+    db.add(AuditLog(
+        actor_id=a.id,
+        action="user_delete",
+        entity="user",
+        entity_id=uid,
+        detail=f"Deleted user account #{uid}",
+    ))
+    db.delete(user)
+    db.commit()
+    return {"message":"User and associated account data deleted"}
 
 @router.post("/projects")
 def create_project(data:ProjectIn,db:Session=Depends(get_db),u:User=Depends(approved_member)):

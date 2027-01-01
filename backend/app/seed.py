@@ -65,6 +65,7 @@ def seed_local_accounts():
         created = []
         now = datetime.now(timezone.utc)
         is_vercel = bool(os.environ.get("VERCEL"))
+        admin_password = os.getenv("LOCAL_ADMIN_PASSWORD", "").strip()
         if is_vercel:
             test_users = db.query(User).filter(
                 User.email.in_(["student@adityauniversity.in", "faculty@adityauniversity.in"])
@@ -86,6 +87,13 @@ def seed_local_accounts():
                 test_user.is_active = False
                 test_user.is_approved = False
             db.commit()
+            if not admin_password:
+                db.query(User).filter(
+                    (User.email.in_([PRIMARY_ADMIN_EMAIL, SECONDARY_ADMIN_EMAIL]))
+                    | (User.institutional_id.in_(["ADMIN-SASHANK", "ADMIN-MANIKANTA"]))
+                ).update({"is_active": False}, synchronize_session=False)
+                db.commit()
+                return
         else:
             old_fixed_admin = db.query(User).filter(
                 (User.email == "25b11aia75@adityauniversity.in") |
@@ -112,8 +120,8 @@ def seed_local_accounts():
                     exists.is_approved = True
                     exists.email_verified = True
                     exists.email_verified_at = exists.email_verified_at or now
-                    if os.getenv("LOCAL_ADMIN_PASSWORD"):
-                        exists.hashed_password = hash_password(os.environ["LOCAL_ADMIN_PASSWORD"])
+                    if admin_password:
+                        exists.hashed_password = hash_password(admin_password)
                     db.commit()
                     continue
                 if not exists.email_verified:
@@ -125,7 +133,7 @@ def seed_local_accounts():
             data = {k: v for k, v in acc.items() if k != "password"}
             u = User(
                 **data,
-                hashed_password=hash_password(acc["password"]),
+                hashed_password=hash_password(admin_password if is_vercel else acc["password"]),
                 is_active=True,
                 is_approved=True,
                 email_verified=True,

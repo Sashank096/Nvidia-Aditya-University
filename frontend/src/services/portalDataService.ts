@@ -2,6 +2,7 @@ import { getUrl } from 'aws-amplify/storage';
 import api from './api';
 import { getAmplifyDataClient, isAmplifyEnabled } from './amplifyClient';
 import { listApplicationsAdmin } from './coeService';
+import { OFFICIAL_REGISTRATION_COUNTS } from '../data/showcaseDefaults';
 import type { AuthUser } from '../types/coe';
 
 async function resolveStorageUrl(storageKey?: string | null): Promise<string> {
@@ -78,7 +79,7 @@ export async function fetchPublicShowcase() {
 
   return {
     stats: {
-      total_users: 0,
+      ...OFFICIAL_REGISTRATION_COUNTS,
       total_projects: projects.length,
       total_activities: activities.length,
       total_videos: media.filter((m) => m.media_type === 'video').length,
